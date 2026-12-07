@@ -774,7 +774,8 @@ function saveContactItem() {
     .then(result => {
         if (result.success) {
             closeContactModal();
-            loadContactList();
+            // 主要联系人会同步到页面顶部的「联系人」，整页刷新才能看到
+            location.reload();
         } else {
             alert('保存失败：' + (result.message || ''));
         }
@@ -788,7 +789,7 @@ function deleteContactRow(contactId) {
     .then(r => r.json())
     .then(result => {
         if (result.success) {
-            loadContactList();
+            location.reload();
         } else {
             alert('删除失败：' + (result.message || ''));
         }

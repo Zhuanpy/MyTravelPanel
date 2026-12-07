@@ -587,6 +587,8 @@ def edit_company(company_id):
             company.region = request.form.get('region', '').strip() or None
             # 所属员工（归属）
             company.staff_id = request.form.get('staff_id', type=int) or None
+            # 表单里隐藏的 contact_person 是打开页面时的旧值，以联系人列表为准重新同步
+            _sync_company_contact_person(company.id)
 
             db.session.commit()
             return redirect(url_for('corporate.list_companies'))
@@ -892,6 +894,19 @@ def get_contacts(company_id):
     })
 
 
+def _sync_company_contact_person(company_id):
+    """把主要联系人同步到公司表的 contact_person（发票/对账单/详情页都读这个字段）
+    规则：主要联系人 → 否则第一个联系人 → 一个都没有则保留原值"""
+    db.session.flush()
+    company = CustomerCompany.query.get(company_id)
+    if not company:
+        return
+    contact = (CompanyContact.query.filter_by(company_id=company_id, is_primary=True).first()
+               or CompanyContact.query.filter_by(company_id=company_id).order_by(CompanyContact.id).first())
+    if contact and contact.name:
+        company.contact_person = contact.name[:50]
+
+
 @corporate.route('/<int:company_id>/contacts/add', methods=['POST'])
 @csrf.exempt
 @login_required
@@ -921,6 +936,7 @@ def add_contact(company_id):
             CompanyContact.query.filter_by(company_id=company_id, is_primary=True).update({'is_primary': False})
         
         db.session.add(contact)
+        _sync_company_contact_person(company_id)
         db.session.commit()
         
         return jsonify({
@@ -975,7 +991,8 @@ def update_contact(company_id, contact_id):
                 CompanyContact.is_primary == True
             ).update({'is_primary': False})
         contact.is_primary = new_is_primary
-        
+        _sync_company_contact_person(company_id)
+
         db.session.commit()
         
         return jsonify({
@@ -997,6 +1014,7 @@ def delete_contact(company_id, contact_id):
     try:
         contact = CompanyContact.query.filter_by(id=contact_id, company_id=company_id).first_or_404()
         db.session.delete(contact)
+        _sync_company_contact_person(company_id)
         db.session.commit()
 
         return jsonify({
