@@ -1,10 +1,10 @@
 {% extends "staff_base.html" %}
-{% block title %}{{ role_label }}管理 - MyTravelPanel{% endblock %}
-{% block page_title %}{{ role_label }}管理{% endblock %}
+{% block title %}{{ page_name }} - MyTravelPanel{% endblock %}
+{% block page_title %}{{ page_name }}{% endblock %}
 
 {% block page_actions %}
 <a href="{{ url_for('corporate.list_suppliers' if not is_supplier_page else 'corporate.list_customers') }}" class="visa-btn visa-btn-secondary">
-    <i class="fas {{ 'fa-address-book' if is_supplier_page else 'fa-truck' }}"></i> {{ '客户管理' if is_supplier_page else '供应商管理' }}
+    <i class="fas {{ 'fa-address-book' if is_supplier_page else 'fa-truck' }}"></i> {{ '客户公司' if is_supplier_page else '供应公司' }}
 </a>
 {% if not is_supplier_page %}
 {# Excel 导入只建客户，供应商页不显示 #}

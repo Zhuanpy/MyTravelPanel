@@ -264,6 +264,7 @@ def _render_company_list(role):
                            current_role=role,
                            is_supplier_page=is_supplier_page,
                            role_label='供应商' if is_supplier_page else '客户',
+                           page_name='供应公司' if is_supplier_page else '客户公司',
                            list_endpoint=company_list_endpoint(role=role),
                            filter_args=filter_args,
                            current_country=country,
