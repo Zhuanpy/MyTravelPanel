@@ -223,7 +223,7 @@
                     <table class="visa-table company-table" style="table-layout: fixed; width: 100%;">
                         <thead>
                             <tr>
-                                <th style="width: 24%;">公司名称</th>
+                                <th style="width: {{ '30%' if is_supplier_page else '24%' }};">公司名称</th>
                                 {% if is_supplier_page %}
                                 <th style="width: 9%;">供应商类型</th>
                                 <th style="width: 5%;" class="col-narrow" title="作为供应商被引用的 EO 数量">EO</th>
@@ -238,7 +238,10 @@
                                 {% endif %}
                                 <th style="width: 8%;">联系人</th>
                                 <th style="width: 9%;">联系电话</th>
+                                {# 供应商不分员工归属，不显示所属列 #}
+                                {% if not is_supplier_page %}
                                 <th style="width: 6%;" class="col-narrow">所属</th>
+                                {% endif %}
                                 <th style="width: 5%;" class="col-narrow">状态</th>
                                 <th style="width: 5%;" class="col-narrow">点击</th>
                                 <th style="width: 7%;" class="col-narrow">创建时间</th>
@@ -311,6 +314,7 @@
                                 {% endif %}
                                 <td style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ company.contact_person or '-' }}</td>
                                 <td style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ company.contact_phone or '-' }}</td>
+                                {% if not is_supplier_page %}
                                 <td class="col-narrow" style="font-size: 0.78rem;" title="{{ company.staff_display_name or '公共' }}">
                                     {% if company.staff_display_name %}
                                         <span class="visa-badge" style="background: #e0e7ff; color: #4338ca;">{{ company.staff_display_name }}</span>
@@ -318,6 +322,7 @@
                                         <span class="text-muted">公共</span>
                                     {% endif %}
                                 </td>
+                                {% endif %}
                                 <td class="col-narrow">
                                     {% if company.status == 'active' %}
                                         <span class="visa-badge visa-badge-success">活跃</span>
