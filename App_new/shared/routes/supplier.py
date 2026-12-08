@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 供应商路由 - 重定向到统一的公司管理页面
-原供应商功能已合并到 /company/?role=supplier
+原供应商功能已合并到 /company/suppliers
 """
 
 from flask import Blueprint, redirect, url_for, request
@@ -13,7 +13,7 @@ supplier = Blueprint('supplier', __name__)
 @supplier.route('/')
 def suppliers():
     """供应商列表 -> 重定向到公司列表（供应商筛选）"""
-    return redirect(url_for('corporate.list_companies', role='supplier'))
+    return redirect(url_for('corporate.list_suppliers'))
 
 
 @supplier.route('/supplier/<int:supplier_id>', methods=['GET'])
@@ -24,13 +24,13 @@ def view_supplier(supplier_id):
     company = get_supplier_by_id(supplier_id)
     if company:
         return redirect(url_for('corporate.company_detail', company_id=company.id))
-    return redirect(url_for('corporate.list_companies', role='supplier'))
+    return redirect(url_for('corporate.list_suppliers'))
 
 
 @supplier.route('/add', methods=['GET', 'POST'])
 def add_supplier():
     """添加供应商 -> 重定向到公司创建页面"""
-    return redirect(url_for('corporate.create_company'))
+    return redirect(url_for('corporate.create_company', role='supplier'))
 
 
 @supplier.route('/edit/<int:supplier_id>', methods=['GET', 'POST'])
@@ -40,7 +40,7 @@ def edit_supplier(supplier_id):
     company = get_supplier_by_id(supplier_id)
     if company:
         return redirect(url_for('corporate.edit_company', company_id=company.id))
-    return redirect(url_for('corporate.list_companies', role='supplier'))
+    return redirect(url_for('corporate.list_suppliers'))
 
 
 @supplier.route('/delete/<int:supplier_id>', methods=['GET', 'DELETE'])
@@ -50,7 +50,7 @@ def delete_supplier(supplier_id):
     company = get_supplier_by_id(supplier_id)
     if company:
         return redirect(url_for('corporate.delete_company', company_id=company.id))
-    return redirect(url_for('corporate.list_companies', role='supplier'))
+    return redirect(url_for('corporate.list_suppliers'))
 
 
 # 以下路由保留原有功能（使用公司文件系统）

@@ -102,32 +102,69 @@ def get_company_business_counts(company_ids):
     return result
 
 
+# 列表页筛选参数（分页链接 / 旧链接重定向都要原样带上）
+LIST_FILTER_ARGS = ('search', 'status', 'group_name', 'supplier_type', 'country', 'has_business', 'sort')
+
+
+def company_list_endpoint(company=None, role=None):
+    """公司对应的列表页端点：纯供应商回供应商列表，其余（客户/双重角色）回客户列表"""
+    if role is None and company is not None:
+        role = 'supplier' if (company.is_supplier and not company.is_customer) else 'customer'
+    return 'corporate.list_suppliers' if role == 'supplier' else 'corporate.list_customers'
+
+
+@corporate.app_template_global('company_list_url')
+def company_list_url(company=None, role=None):
+    """模板里用：返回列表页 URL"""
+    return url_for(company_list_endpoint(company, role))
+
+
 @corporate.route('/')
 @login_required
 @staff_only
 def list_companies():
-    """公司列表（支持客户/供应商角色筛选）"""
+    """旧入口：按 role 参数重定向到客户/供应商列表，保留其余筛选参数"""
+    role = request.args.get('role', '')
+    args = {k: v for k, v in request.args.items() if k in LIST_FILTER_ARGS + ('page',) and v}
+    return redirect(url_for(company_list_endpoint(role=role), **args))
+
+
+@corporate.route('/customers')
+@login_required
+@staff_only
+def list_customers():
+    """客户列表（字段：HID 数、集团/关联）"""
+    return _render_company_list('customer')
+
+
+@corporate.route('/suppliers')
+@login_required
+@staff_only
+def list_suppliers():
+    """供应商列表（字段：供应商类型、EO 数、城市/地区）"""
+    return _render_company_list('supplier')
+
+
+def _render_company_list(role):
+    """客户/供应商列表共用的查询与渲染；role 固定为 customer 或 supplier"""
+    is_supplier_page = role == 'supplier'
     page = request.args.get('page', 1, type=int)
     search = request.args.get('search', '')
     status = request.args.get('status', '')
     group_name_filter = request.args.get('group_name', '')
-    role = request.args.get('role', '')  # customer, supplier, all
+    supplier_type_filter = request.args.get('supplier_type', type=int)
     country = request.args.get('country', '')  # 国家/地区筛选
     has_business = request.args.get('has_business', '')  # 业务往来筛选：yes/no
     sort = request.args.get('sort', 'business')  # business/click/created/name
 
-    # 业务量（HID 数 / EO 数）子查询，用于排序和"有无业务往来"筛选
+    # 业务量子查询：客户看 HID 数，供应商看 EO 数
     hid_sq, eo_sq = _business_count_subqueries()
-    hid_cnt = func.coalesce(hid_sq.c.cnt, 0)
-    eo_cnt = func.coalesce(eo_sq.c.cnt, 0)
+    biz_sq = eo_sq if is_supplier_page else hid_sq
+    biz_cnt = func.coalesce(biz_sq.c.cnt, 0)
 
-    query = CustomerCompany.query.outerjoin(
-        hid_sq, hid_sq.c.cid == CustomerCompany.id
-    ).outerjoin(
-        eo_sq, eo_sq.c.cid == CustomerCompany.id
-    )
+    query = CustomerCompany.query.outerjoin(biz_sq, biz_sq.c.cid == CustomerCompany.id)
 
-    # 归属过滤：1级员工只能看到自己归属 + 无归属(共享)的客户；2级/管理员看全部
+    # 归属过滤：1级员工只能看到自己归属 + 无归属(共享)的公司；2级/管理员看全部
     if _current_staff_level() < 2:
         query = query.filter(
             or_(
@@ -136,12 +173,11 @@ def list_companies():
             )
         )
 
-    # 角色筛选
-    if role == 'customer':
-        query = query.filter(CustomerCompany.is_customer == True)
-    elif role == 'supplier':
+    # 角色：双重角色的公司在两个页面都会出现
+    if is_supplier_page:
         query = query.filter(CustomerCompany.is_supplier == True)
-    # role == 'all' 或空则显示全部
+    else:
+        query = query.filter(CustomerCompany.is_customer == True)
 
     if search:
         query = query.filter(
@@ -155,12 +191,15 @@ def list_companies():
     if status:
         query = query.filter(CustomerCompany.status == status)
 
-    # 国家/地区筛选
     if country:
         query = query.filter(CustomerCompany.country == country)
 
-    # 集团/关联标签筛选
-    if group_name_filter:
+    if is_supplier_page:
+        # 供应商类型筛选
+        if supplier_type_filter:
+            query = query.filter(CustomerCompany.supplier_type_id == supplier_type_filter)
+    elif group_name_filter:
+        # 集团/关联标签筛选（客户专用）
         if group_name_filter == 'has_group':
             query = query.filter(
                 CustomerCompany.group_name.isnot(None),
@@ -178,11 +217,11 @@ def list_companies():
 
     # 业务往来筛选：从未被 HID/EO 引用过的公司多是导入的无效数据
     if has_business == 'yes':
-        query = query.filter((hid_cnt + eo_cnt) > 0)
+        query = query.filter(biz_cnt > 0)
     elif has_business == 'no':
-        query = query.filter((hid_cnt + eo_cnt) == 0)
+        query = query.filter(biz_cnt == 0)
 
-    # 排序：默认按业务量降序（客户看 HID 数，供应商看 EO 数，全部则看两者之和）
+    # 排序：默认按业务量降序
     if sort == 'click':
         order_by = [CustomerCompany.click_count.desc()]
     elif sort == 'created':
@@ -190,37 +229,32 @@ def list_companies():
     elif sort == 'name':
         order_by = [CustomerCompany.company_name.asc()]
     else:
-        if role == 'customer':
-            primary = hid_cnt
-        elif role == 'supplier':
-            primary = eo_cnt
-        else:
-            primary = hid_cnt + eo_cnt
-        order_by = [primary.desc(), CustomerCompany.click_count.desc()]
+        order_by = [biz_cnt.desc(), CustomerCompany.click_count.desc()]
 
     order_by.append(CustomerCompany.created_at.desc())
     companies = query.order_by(*order_by).paginate(page=page, per_page=20, error_out=False)
 
-    # 当前页的业务量，挂到对象上供模板显示
+    # 当前页的业务量，供模板显示
     business_counts = get_company_business_counts([c.id for c in companies.items])
 
-    # 获取所有已使用的集团/关联标签，用于筛选下拉列表
-    group_names = get_existing_group_names()
-
-    # 获取供应商类型列表（用于筛选）
-    from App_new.shared.models.business_types import BusinessType
-    supplier_types = BusinessType.query.filter_by(is_active=True).order_by(BusinessType.sort_order).all()
+    # 客户页：集团标签下拉；供应商页：供应商类型下拉
+    group_names = [] if is_supplier_page else get_existing_group_names()
+    supplier_types = []
+    if is_supplier_page:
+        from App_new.shared.models.business_types import BusinessType
+        supplier_types = BusinessType.query.filter_by(is_active=True).order_by(BusinessType.sort_order).all()
 
     # 国家/地区选项（按当前角色范围，仅列已使用的非空国家）
+    role_col = CustomerCompany.is_supplier if is_supplier_page else CustomerCompany.is_customer
     country_query = db.session.query(CustomerCompany.country).filter(
         CustomerCompany.country.isnot(None),
-        CustomerCompany.country != ''
+        CustomerCompany.country != '',
+        role_col == True
     )
-    if role == 'customer':
-        country_query = country_query.filter(CustomerCompany.is_customer == True)
-    elif role == 'supplier':
-        country_query = country_query.filter(CustomerCompany.is_supplier == True)
     countries = [r[0] for r in country_query.distinct().order_by(CustomerCompany.country).all()]
+
+    # 分页链接带上全部筛选参数
+    filter_args = {k: request.args.get(k) for k in LIST_FILTER_ARGS if request.args.get(k)}
 
     return render_template('shared/corporate/corporate_list.html',
                            companies=companies,
@@ -228,7 +262,12 @@ def list_companies():
                            supplier_types=supplier_types,
                            countries=countries,
                            current_role=role,
+                           is_supplier_page=is_supplier_page,
+                           role_label='供应商' if is_supplier_page else '客户',
+                           list_endpoint=company_list_endpoint(role=role),
+                           filter_args=filter_args,
                            current_country=country,
+                           current_supplier_type=supplier_type_filter,
                            business_counts=business_counts,
                            current_has_business=has_business,
                            current_sort=sort)
@@ -237,7 +276,7 @@ def list_companies():
 # 客户归属：无权访问时的统一处理
 def _deny_company_access():
     flash('无权访问该客户（该客户归属其他员工）', 'error')
-    return redirect(url_for('corporate.list_companies'))
+    return redirect(url_for('corporate.list_customers'))
 
 @corporate.route('/api/click/<int:company_id>', methods=['POST'])
 @csrf.exempt
@@ -326,7 +365,7 @@ def create_company():
             db.session.add(company)
             db.session.commit()
             flash('公司创建成功！', 'success')
-            return redirect(url_for('corporate.list_companies'))
+            return redirect(company_list_url(company))
         except Exception as e:
             db.session.rollback()
             error_msg = str(e)
@@ -591,7 +630,7 @@ def edit_company(company_id):
             _sync_company_contact_person(company.id)
 
             db.session.commit()
-            return redirect(url_for('corporate.list_companies'))
+            return redirect(company_list_url(company))
         except Exception as e:
             db.session.rollback()
             flash(f'更新失败：{str(e)}', 'error')
@@ -616,6 +655,7 @@ def delete_company(company_id):
     company = CustomerCompany.query.get_or_404(company_id)
     if not _can_access_company(company):
         return _deny_company_access()
+    back_url = company_list_url(company)
     try:
         db.session.delete(company)
         db.session.commit()
@@ -623,8 +663,8 @@ def delete_company(company_id):
     except Exception as e:
         db.session.rollback()
         flash(f'删除失败：{str(e)}', 'error')
-    
-    return redirect(url_for('corporate.list_companies'))
+
+    return redirect(back_url)
 
 @corporate.route('/api/search')
 @login_required

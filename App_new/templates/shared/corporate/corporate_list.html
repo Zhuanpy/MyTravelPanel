@@ -1,13 +1,19 @@
 {% extends "staff_base.html" %}
-{% block title %}公司管理 - MyTravelPanel{% endblock %}
-{% block page_title %}公司管理{% endblock %}
+{% block title %}{{ role_label }}管理 - MyTravelPanel{% endblock %}
+{% block page_title %}{{ role_label }}管理{% endblock %}
 
 {% block page_actions %}
+<a href="{{ url_for('corporate.list_suppliers' if not is_supplier_page else 'corporate.list_customers') }}" class="visa-btn visa-btn-secondary">
+    <i class="fas {{ 'fa-address-book' if is_supplier_page else 'fa-truck' }}"></i> {{ '客户管理' if is_supplier_page else '供应商管理' }}
+</a>
+{% if not is_supplier_page %}
+{# Excel 导入只建客户，供应商页不显示 #}
 <button type="button" class="visa-btn visa-btn-success" data-bs-toggle="modal" data-bs-target="#uploadModal">
     <i class="fas fa-file-excel"></i> Excel导入
 </button>
-<a href="{{ url_for('corporate.create_company') }}" class="visa-btn visa-btn-primary">
-    <i class="fas fa-plus"></i> 新增公司
+{% endif %}
+<a href="{{ url_for('corporate.create_company', role=current_role) }}" class="visa-btn visa-btn-primary">
+    <i class="fas fa-plus"></i> 新增{{ role_label }}
 </a>
 {% endblock %}
 
@@ -46,11 +52,11 @@
         padding: 0.75rem 1rem;
         margin-bottom: 0.75rem;
     }
-    /* 筛选表单用 grid 定死列数：6 个筛选框 + 搜索框 + 按钮组 = 一行。
+    /* 筛选表单用 grid 定死列数：5 个筛选框 + 搜索框 + 按钮组 = 一行。
        flex 换行靠 basis 相加去凑，差几像素就掉行，grid 直接按列分配不用猜 */
     .visa-filter-bar form {
         display: grid;
-        grid-template-columns: repeat(6, minmax(110px, 1fr)) minmax(170px, 1.8fr) auto;
+        grid-template-columns: repeat(5, minmax(110px, 1fr)) minmax(170px, 1.8fr) auto;
         gap: 0.75rem;
         align-items: end;
     }
@@ -91,6 +97,15 @@
     .col-name:hover .copy-name-btn {
         opacity: 0.7;
     }
+    /* 双重角色公司：名称旁的小标记 */
+    .dual-role-tag {
+        font-size: 0.68rem;
+        padding: 0 0.35rem;
+        border-radius: 4px;
+        background: #ddd6fe;
+        color: #7c3aed;
+        white-space: nowrap;
+    }
 </style>
 {% endblock %}
 
@@ -100,17 +115,6 @@
     <!-- 搜索和筛选 -->
     <div class="visa-filter-bar">
         <form method="get" class="visa-flex visa-gap-2" style="width: 100%; align-items: flex-end;">
-
-            <div class="visa-filter-item">
-                <label class="visa-form-label">
-                    <i class="fas fa-building"></i> 角色
-                </label>
-                <select class="visa-form-select" name="role">
-                    <option value="">全部公司</option>
-                    <option value="customer" {{ 'selected' if current_role == 'customer' }}>客户</option>
-                    <option value="supplier" {{ 'selected' if current_role == 'supplier' }}>供应商</option>
-                </select>
-            </div>
 
             <div class="visa-filter-item">
                 <label class="visa-form-label">
@@ -124,6 +128,19 @@
                 </select>
             </div>
 
+            {% if is_supplier_page %}
+            <div class="visa-filter-item">
+                <label class="visa-form-label">
+                    <i class="fas fa-tags"></i> 供应商类型
+                </label>
+                <select class="visa-form-select" name="supplier_type">
+                    <option value="">全部类型</option>
+                    {% for t in supplier_types %}
+                        <option value="{{ t.id }}" {{ 'selected' if current_supplier_type == t.id }}>{{ t.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% else %}
             <div class="visa-filter-item">
                 <label class="visa-form-label">
                     <i class="fas fa-sitemap"></i> 集团/关联
@@ -141,6 +158,7 @@
                     {% endif %}
                 </select>
             </div>
+            {% endif %}
 
             <div class="visa-filter-item">
                 <label class="visa-form-label">
@@ -190,7 +208,7 @@
                 <button type="submit" class="visa-btn visa-btn-primary">
                     <i class="fas fa-search"></i> 搜索
                 </button>
-                <a href="{{ url_for('corporate.list_companies') }}" class="visa-btn visa-btn-secondary">
+                <a href="{{ url_for(list_endpoint) }}" class="visa-btn visa-btn-secondary">
                     <i class="fas fa-redo"></i> 重置
                 </a>
             </div>
@@ -205,14 +223,19 @@
                     <table class="visa-table company-table" style="table-layout: fixed; width: 100%;">
                         <thead>
                             <tr>
-                                <th style="width: 22%;">公司名称</th>
-                                <th style="width: 6%;" class="col-narrow">角色</th>
-                                <th style="width: 5%;" class="col-narrow" title="作为客户被项目引用的 HID 数量">HID</th>
+                                <th style="width: 24%;">公司名称</th>
+                                {% if is_supplier_page %}
+                                <th style="width: 9%;">供应商类型</th>
                                 <th style="width: 5%;" class="col-narrow" title="作为供应商被引用的 EO 数量">EO</th>
-                                <th style="width: 9%;">集团/关联</th>
+                                {% else %}
+                                <th style="width: 5%;" class="col-narrow" title="作为客户被项目引用的 HID 数量">HID</th>
+                                <th style="width: 10%;">集团/关联</th>
+                                {% endif %}
                                 <th style="width: 8%;">公司代码</th>
                                 <th style="width: 7%;">国家</th>
-                                <th style="width: 7%;">地区</th>
+                                {% if is_supplier_page %}
+                                <th style="width: 8%;">城市/地区</th>
+                                {% endif %}
                                 <th style="width: 8%;">联系人</th>
                                 <th style="width: 9%;">联系电话</th>
                                 <th style="width: 6%;" class="col-narrow">所属</th>
@@ -223,16 +246,21 @@
                         </thead>
                         <tbody>
                             {% for company in companies.items %}
+                            {% set bc = business_counts.get(company.id, {'hid': 0, 'eo': 0}) %}
                             <tr>
                                 <td class="col-name">
                                     <div class="d-flex align-items-center">
                                         <a href="{{ url_for('corporate.company_detail', company_id=company.id) }}"
-                                           class="text-decoration-none company-link flex-grow-1 text-truncate"
+                                           class="text-decoration-none company-link text-truncate"
                                            data-company-id="{{ company.id }}"
                                            title="{{ company.company_name }}"
-                                           style="color: {% if company.is_customer and company.is_supplier %}#7c3aed{% elif company.is_supplier %}#d97706{% else %}#2563eb{% endif %}; font-weight: 500;">
+                                           style="color: {% if is_supplier_page %}#d97706{% else %}#2563eb{% endif %}; font-weight: 500;">
                                             {{ company.company_name }}
                                         </a>
+                                        {# 双重角色：同时出现在客户和供应商两个页面，标一下 #}
+                                        {% if company.is_customer and company.is_supplier %}
+                                        <span class="dual-role-tag ms-1" title="该公司同时是客户和供应商">{{ '兼客户' if is_supplier_page else '兼供应商' }}</span>
+                                        {% endif %}
                                         <button type="button" class="btn btn-link btn-sm p-0 ms-1 copy-name-btn"
                                                 onclick="copyCompanyName('{{ company.company_name|e }}', this)"
                                                 title="复制公司名称">
@@ -240,39 +268,29 @@
                                         </button>
                                     </div>
                                 </td>
-                                <td class="col-narrow">
-                                    {% if company.is_customer and company.is_supplier %}
-                                        <span class="visa-badge" style="background: #ddd6fe; color: #7c3aed;">双重</span>
-                                    {% elif company.is_supplier %}
-                                        <span class="visa-badge" style="background: #fef3c7; color: #d97706;">供应商</span>
+                                {% if is_supplier_page %}
+                                <td style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="{{ company.supplier_type_display or '' }}">
+                                    {% if company.supplier_type_display %}
+                                        <span class="visa-badge" style="background: #fef3c7; color: #d97706;">{{ company.supplier_type_display }}</span>
                                     {% else %}
-                                        <span class="visa-badge" style="background: #dbeafe; color: #2563eb;">客户</span>
-                                    {% endif %}
-                                </td>
-                                {% set bc = business_counts.get(company.id, {'hid': 0, 'eo': 0}) %}
-                                <td class="col-narrow biz-count">
-                                    {# 只有客户角色才谈 HID 数，纯供应商这一格没有意义 #}
-                                    {% if company.is_customer %}
-                                        {% if bc.hid %}
-                                        <a href="{{ url_for('business_projects.list.list_projects', company=company.company_name) }}"
-                                           class="text-decoration-none" title="查看该公司的 {{ bc.hid }} 个项目">{{ bc.hid }}</a>
-                                        {% else %}
-                                        <span class="biz-zero">0</span>
-                                        {% endif %}
-                                    {% else %}
-                                        <span class="biz-zero">-</span>
+                                        <span class="text-muted">-</span>
                                     {% endif %}
                                 </td>
                                 <td class="col-narrow biz-count">
-                                    {% if company.is_supplier %}
-                                        {% if bc.eo %}
-                                        <a href="{{ url_for('business_projects.project_eo.eo_list', supplier=company.id) }}"
-                                           class="text-decoration-none" title="查看该供应商的 {{ bc.eo }} 个 EO">{{ bc.eo }}</a>
-                                        {% else %}
-                                        <span class="biz-zero">0</span>
-                                        {% endif %}
+                                    {% if bc.eo %}
+                                    <a href="{{ url_for('business_projects.project_eo.eo_list', supplier=company.id) }}"
+                                       class="text-decoration-none" title="查看该供应商的 {{ bc.eo }} 个 EO">{{ bc.eo }}</a>
                                     {% else %}
-                                        <span class="biz-zero">-</span>
+                                    <span class="biz-zero">0</span>
+                                    {% endif %}
+                                </td>
+                                {% else %}
+                                <td class="col-narrow biz-count">
+                                    {% if bc.hid %}
+                                    <a href="{{ url_for('business_projects.list.list_projects', company=company.company_name) }}"
+                                       class="text-decoration-none" title="查看该公司的 {{ bc.hid }} 个项目">{{ bc.hid }}</a>
+                                    {% else %}
+                                    <span class="biz-zero">0</span>
                                     {% endif %}
                                 </td>
                                 <td style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="{{ company.group_name or '' }}">
@@ -284,9 +302,13 @@
                                         <span class="text-muted">-</span>
                                     {% endif %}
                                 </td>
+                                {% endif %}
                                 <td style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ company.company_code or '-' }}</td>
                                 <td style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="{{ company.country or '' }}">{{ company.country or '-' }}</td>
-                                <td style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="{{ company.region or '' }}">{{ company.region or '-' }}</td>
+                                {% if is_supplier_page %}
+                                {% set city_region = [company.city, company.region]|select|join(' / ') %}
+                                <td style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="{{ city_region }}">{{ city_region or '-' }}</td>
+                                {% endif %}
                                 <td style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ company.contact_person or '-' }}</td>
                                 <td style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ company.contact_phone or '-' }}</td>
                                 <td class="col-narrow" style="font-size: 0.78rem;" title="{{ company.staff_display_name or '公共' }}">
@@ -321,7 +343,7 @@
                 {% if companies.pages > 1 %}
                 <div class="visa-pagination">
                     {% if companies.has_prev %}
-                        <a class="visa-pagination-btn" href="{{ url_for('corporate.list_companies', page=companies.prev_num, search=request.args.get('search'), status=request.args.get('status'), group_name=request.args.get('group_name'), role=request.args.get('role'), country=request.args.get('country'), has_business=request.args.get('has_business'), sort=request.args.get('sort')) }}">
+                        <a class="visa-pagination-btn" href="{{ url_for(list_endpoint, page=companies.prev_num, **filter_args) }}">
                             <i class="fas fa-chevron-left"></i> 上一页
                         </a>
                     {% endif %}
@@ -329,7 +351,7 @@
                     {% for page_num in companies.iter_pages() %}
                         {% if page_num %}
                             {% if page_num != companies.page %}
-                                <a class="visa-pagination-btn" href="{{ url_for('corporate.list_companies', page=page_num, search=request.args.get('search'), status=request.args.get('status'), group_name=request.args.get('group_name'), role=request.args.get('role'), country=request.args.get('country'), has_business=request.args.get('has_business'), sort=request.args.get('sort')) }}">
+                                <a class="visa-pagination-btn" href="{{ url_for(list_endpoint, page=page_num, **filter_args) }}">
                                     {{ page_num }}
                                 </a>
                             {% else %}
@@ -341,7 +363,7 @@
                     {% endfor %}
 
                     {% if companies.has_next %}
-                        <a class="visa-pagination-btn" href="{{ url_for('corporate.list_companies', page=companies.next_num, search=request.args.get('search'), status=request.args.get('status'), group_name=request.args.get('group_name'), role=request.args.get('role'), country=request.args.get('country'), has_business=request.args.get('has_business'), sort=request.args.get('sort')) }}">
+                        <a class="visa-pagination-btn" href="{{ url_for(list_endpoint, page=companies.next_num, **filter_args) }}">
                             下一页 <i class="fas fa-chevron-right"></i>
                         </a>
                     {% endif %}
@@ -350,8 +372,8 @@
             {% else %}
                 <div class="visa-loading">
                     <i class="fas fa-building"></i>
-                    <h5 style="margin-top: 1rem;">暂无公司数据</h5>
-                    <p>点击上方"新增公司"按钮开始添加</p>
+                    <h5 style="margin-top: 1rem;">暂无{{ role_label }}数据</h5>
+                    <p>点击上方"新增{{ role_label }}"按钮开始添加</p>
                 </div>
             {% endif %}
         </div>

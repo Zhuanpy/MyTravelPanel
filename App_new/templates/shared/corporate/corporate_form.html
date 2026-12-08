@@ -8,7 +8,7 @@
         <i class="fas fa-eye me-1"></i> 查看详情
     </a>
     {% endif %}
-    <a href="{{ url_for('corporate.list_companies') }}" class="btn btn-outline-secondary btn-sm">
+    <a href="{{ company_list_url(company, None if company else request.args.get('role')) }}" class="btn btn-outline-secondary btn-sm">
         <i class="fas fa-arrow-left me-1"></i> 返回列表
     </a>
 </div>
@@ -63,7 +63,8 @@
                                 <label style="display: flex; align-items: center; cursor: pointer; gap: 0.5rem;">
                                     <input type="checkbox" name="is_customer" id="is_customer"
                                            style="width: 18px; height: 18px;"
-                                           {{ 'checked' if (company and company.is_customer) or not company }}>
+                                           onchange="toggleSupplierFields()"
+                                           {{ 'checked' if (company and company.is_customer) or (not company and request.args.get('role') != 'supplier') }}>
                                     <span style="color: #2563eb;">
                                         <i class="fas fa-user-tie"></i> 客户
                                     </span>
@@ -72,7 +73,7 @@
                                     <input type="checkbox" name="is_supplier" id="is_supplier"
                                            style="width: 18px; height: 18px;"
                                            onchange="toggleSupplierFields()"
-                                           {{ 'checked' if company and company.is_supplier }}>
+                                           {{ 'checked' if (company and company.is_supplier) or (not company and request.args.get('role') == 'supplier') }}>
                                     <span style="color: #d97706;">
                                         <i class="fas fa-truck"></i> 供应商
                                     </span>
@@ -194,8 +195,8 @@
                             {% endif %}
                         </div>
 
-                        <!-- 第三行：行业、公司规模、信用额度 -->
-                        <div class="visa-form-group">
+                        <!-- 第三行：行业、公司规模、信用额度（客户专属，纯供应商隐藏） -->
+                        <div class="visa-form-group customer-only">
                             <label class="visa-form-label">{{ form.industry.label.text }}</label>
                             {{ form.industry(class="visa-form-select") }}
                             {% if form.industry.errors %}
@@ -207,7 +208,7 @@
                             {% endif %}
                         </div>
 
-                        <div class="visa-form-group">
+                        <div class="visa-form-group customer-only">
                             <label class="visa-form-label">{{ form.company_size.label.text }}</label>
                             {{ form.company_size(class="visa-form-select") }}
                             {% if form.company_size.errors %}
@@ -219,7 +220,7 @@
                             {% endif %}
                         </div>
 
-                        <div class="visa-form-group">
+                        <div class="visa-form-group customer-only">
                             <label class="visa-form-label">{{ form.credit_limit.label.text }}</label>
                             {{ form.credit_limit(class="visa-form-control") }}
                             {% if form.credit_limit.errors %}
@@ -244,7 +245,7 @@
                     </div>
 
                     <!-- 供应商专属字段 -->
-                    <div id="supplierFields" style="display: {{ 'block' if company and company.is_supplier else 'none' }};">
+                    <div id="supplierFields" style="display: {{ 'block' if (company and company.is_supplier) or (not company and request.args.get('role') == 'supplier') else 'none' }};">
                         <div class="visa-card visa-mb-4" style="background: #fffbeb; border: 1px solid #fcd34d;">
                             <div class="visa-card-header" style="background: #fef3c7; padding: 0.75rem 1rem;">
                                 <h4 style="margin: 0; font-size: 1rem; color: #92400e;">
@@ -317,7 +318,7 @@
                             <i class="fas fa-times"></i> {{ form.cancel.label }}
                         </a>
                         {% else %}
-                        <a href="{{ url_for('corporate.list_companies') }}" class="visa-btn visa-btn-secondary">
+                        <a href="{{ company_list_url(company, None if company else request.args.get('role')) }}" class="visa-btn visa-btn-secondary">
                             <i class="fas fa-times"></i> {{ form.cancel.label }}
                         </a>
                         {% endif %}
@@ -376,6 +377,12 @@ function toggleSupplierFields() {
     if (supplierFields) {
         supplierFields.style.display = isSupplier ? 'block' : 'none';
     }
+    // 客户专属字段（行业、规模、信用额度）：只勾供应商时隐藏；后端两个都不勾会按客户处理，这里同样显示
+    const isCustomer = document.getElementById('is_customer').checked;
+    const showCustomer = isCustomer || !isSupplier;
+    document.querySelectorAll('.customer-only').forEach(function(el) {
+        el.style.display = showCustomer ? '' : 'none';
+    });
 }
 
 // 页面加载时初始化
