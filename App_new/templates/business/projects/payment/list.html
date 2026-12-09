@@ -190,6 +190,8 @@
                                 <span class="text-dark" title="{{ tx.counterparty }}">{{ tx.date }} ${{ "%.2f"|format(tx.amount) }}</span>{% if not loop.last %}, {% endif %}
                                 {% endfor %}
                                 {% if p.matched_tx_count > 2 %}<span class="text-muted"> +{{ p.matched_tx_count - 2 }}</span>{% endif %}
+                            {% elif p.payment_source == 'prepayment' %}
+                                <span class="text-muted">预付款抵扣</span>
                             {% else %}
                                 <span class="text-muted">-</span>
                             {% endif %}

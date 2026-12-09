@@ -326,6 +326,15 @@ def _matched_payment_ids(payment_ids):
     return {r[0] for r in rows}
 
 
+def _needs_bank_match(payment):
+    """这笔付款确认前是否需要银行流水佐证
+
+    纯预付款抵扣（payment_source='prepayment'）不走银行，根本不会有流水，
+    要求匹配就永远确认不了；混合付款里有银行部分，仍然要匹配。
+    """
+    return payment.payment_source != 'prepayment'
+
+
 @project_payment.route('/<int:payment_id>/reconcile', methods=['POST'])
 @login_required
 @staff_only
@@ -341,7 +350,8 @@ def toggle_reconcile(payment_id):
         # 没有银行流水佐证就不给标「已核对」，除非操作人在弹窗里明确坚持；
         # 坚持的那种会在 reconciled_by 上留「(手工)」，事后分得清哪些有凭据。
         operator = current_user.username if current_user else None
-        if reconcile and payment.id not in _matched_payment_ids([payment.id]):
+        if (reconcile and _needs_bank_match(payment)
+                and payment.id not in _matched_payment_ids([payment.id])):
             if not force:
                 return jsonify({
                     'success': False,
@@ -411,7 +421,8 @@ def batch_reconcile():
             if payment.status == 'cancelled':
                 skipped.append(f'{payment.payment_no}（已取消）')
                 continue
-            if payment.id not in matched_ids:
+            # 纯预付款抵扣没有银行流水，不要求匹配
+            if _needs_bank_match(payment) and payment.id not in matched_ids:
                 skipped.append(f'{payment.payment_no}（无银行流水）')
                 continue
 
