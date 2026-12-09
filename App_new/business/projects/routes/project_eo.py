@@ -832,8 +832,11 @@ def batch_pay_submit():
         paid_date_str = data.get('paid_date')
         total_pay_amount = data.get('pay_amount')
         remarks = data.get('remarks', '')
-        payment_source = data.get('payment_source', 'bank')  # bank 或 prepayment
+        payment_source = data.get('payment_source') or 'bank'  # bank / prepayment / voucher
         supplier_id = data.get('supplier_id')  # 供应商ID（使用预付账款时需要）
+
+        if payment_source not in ('bank', 'prepayment', 'voucher'):
+            return jsonify({'success': False, 'message': f'不支持的付款来源：{payment_source}'}), 400
 
         # 防重复提交：检查 payment_no 是否已存在
         from App_new.business.projects.models.supplier_payment import SupplierPayment
@@ -1076,6 +1079,11 @@ def batch_pay_submit():
                     )
                     existing_usage.status = 'reversed'
                     existing_usage.description = f'批量付款改用银行付款'
+
+            # Voucher 抵付：钱没出银行、也不扣预付，贷方没有现成科目，
+            # 按「贷 银行存款」记会把银行余额记错，所以不自动生成日记账
+            if payment_source == 'voucher':
+                continue
 
             # 自动创建日记账分录
             try:

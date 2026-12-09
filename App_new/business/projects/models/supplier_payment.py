@@ -25,8 +25,8 @@ class SupplierPayment(db.Model):
     currency = db.Column(db.String(3), default='SGD', nullable=False, comment='货币')
 
     # 付款来源
-    payment_source = db.Column(db.Enum('bank', 'prepayment', 'mixed'),
-                               default='bank', nullable=False, comment='付款来源：银行/预付账款/混合')
+    payment_source = db.Column(db.Enum('bank', 'prepayment', 'mixed', 'voucher'),
+                               default='bank', nullable=False, comment='付款来源：银行/预付账款/混合/Voucher')
 
     # 银行付款信息
     payment_voucher_no = db.Column(db.String(50), nullable=True, comment='银行付款凭证号')
@@ -108,7 +108,8 @@ class SupplierPayment(db.Model):
         source_map = {
             'bank': '银行付款',
             'prepayment': '预付账款',
-            'mixed': '混合付款'
+            'mixed': '混合付款',
+            'voucher': 'Voucher'
         }
         return source_map.get(self.payment_source, self.payment_source)
 

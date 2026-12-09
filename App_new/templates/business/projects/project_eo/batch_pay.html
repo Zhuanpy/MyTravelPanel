@@ -6,7 +6,7 @@
 
 {% block content %}
 <style>
-    .batch-pay-container { max-width: 1200px; margin: 0 auto; padding: 0 15px; }
+    .batch-pay-container { max-width: 1200px; margin: 0 auto; padding: 0 15px 60px; }
     .eo-table { font-size: 0.75rem; table-layout: auto; }
     .eo-table th { background: #343a40; color: #fff; font-weight: 500; white-space: nowrap; padding: 4px 6px; }
     .eo-table td { padding: 3px 6px; vertical-align: middle; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -22,10 +22,11 @@
     .summary-card { background: #e3f2fd; border: 1px solid #2196f3; border-radius: 5px; padding: 8px 12px; margin-bottom: 10px; }
     .summary-card h6 { color: #1565c0; margin-bottom: 0; font-size: 0.85rem; }
     .total-amount { font-size: 1.2rem; font-weight: bold; color: #2e7d32; }
-    .pay-form-card { background: #fff3e0; border: 1px solid #ff9800; border-radius: 5px; padding: 10px 12px; }
-    .pay-form-card h6 { color: #e65100; margin-bottom: 8px; font-size: 0.85rem; }
-    .pay-form-card .form-label { font-size: 0.75rem; margin-bottom: 2px; }
-    .pay-form-card .form-control { font-size: 0.8rem; padding: 4px 8px; height: 30px; }
+    .pay-form-card { background: #fff3e0; border: 1px solid #ff9800; border-radius: 6px; padding: 14px 18px 16px; }
+    .pay-form-card h6 { color: #e65100; margin-bottom: 12px; font-size: 0.9rem; }
+    .pay-form-card .row { --bs-gutter-x: 1rem; --bs-gutter-y: 0.75rem; }
+    .pay-form-card .form-label { font-size: 0.78rem; margin-bottom: 4px; }
+    .pay-form-card .form-control { font-size: 0.82rem; padding: 4px 8px; height: 32px; }
     .pay-form-card .input-group-text { font-size: 0.75rem; padding: 4px 6px; }
     .pay-form-card .btn { font-size: 0.8rem; padding: 4px 8px; }
     .pay-form-card .form-check-label { font-size: 0.75rem; }
@@ -197,8 +198,9 @@
     <div class="pay-form-card">
         <h6><i class="fas fa-credit-card"></i> 付款信息</h6>
         <form id="batchPayForm">
-            <div class="row g-2">
-                <div class="col">
+            <!-- 第一行：编号 / 凭证号 / 日期 / 金额 -->
+            <div class="row">
+                <div class="col-md-3">
                     <label class="form-label">付款编号 <span class="text-danger">*</span></label>
                     <div class="input-group input-group-sm">
                         <input type="text" class="form-control" id="payment_no" name="payment_no" placeholder="自动生成" required>
@@ -207,24 +209,27 @@
                         </button>
                     </div>
                 </div>
-                <div class="col">
+                <div class="col-md-3">
                     <label class="form-label">凭证号</label>
-                    <input type="text" class="form-control" id="payment_voucher_no" name="payment_voucher_no" placeholder="银行凭证">
+                    <input type="text" class="form-control" id="payment_voucher_no" name="payment_voucher_no" placeholder="银行凭证 / Voucher号">
                 </div>
-                <div class="col">
+                <div class="col-md-3">
                     <label class="form-label">付款日期 <span class="text-danger">*</span></label>
                     <input type="date" class="form-control" id="paid_date" name="paid_date" value="{{ today }}" required>
                 </div>
-                <div class="col">
+                <div class="col-md-3">
                     <label class="form-label">金额 <span class="text-danger">*</span></label>
                     <div class="input-group input-group-sm">
                         <span class="input-group-text">SGD</span>
                         <input type="number" class="form-control" id="pay_amount" name="pay_amount" step="0.01" min="0" placeholder="0.00" required>
                     </div>
                 </div>
-                <div class="col">
+            </div>
+            <!-- 第二行：来源 / 备注 / 确认按钮 -->
+            <div class="row mt-1">
+                <div class="col-auto">
                     <label class="form-label">来源</label>
-                    <div class="pt-1">
+                    <div class="pt-1 text-nowrap">
                         <div class="form-check form-check-inline">
                             <input class="form-check-input" type="radio" name="payment_source" id="source_bank" value="bank" {% if not current_filters.supplier %}checked{% endif %} onchange="togglePrepaymentSelect()">
                             <label class="form-check-label" for="source_bank">银行</label>
@@ -233,9 +238,13 @@
                             <input class="form-check-input" type="radio" name="payment_source" id="source_prepayment" value="prepayment" {% if current_filters.supplier %}checked{% endif %} onchange="togglePrepaymentSelect()">
                             <label class="form-check-label" for="source_prepayment">预付</label>
                         </div>
+                        <div class="form-check form-check-inline">
+                            <input class="form-check-input" type="radio" name="payment_source" id="source_voucher" value="voucher" onchange="togglePrepaymentSelect()">
+                            <label class="form-check-label" for="source_voucher">Voucher</label>
+                        </div>
                     </div>
                 </div>
-                <div class="col">
+                <div class="col ms-md-2">
                     <label class="form-label">备注</label>
                     <input type="text" class="form-control" id="remarks" name="remarks" placeholder="可选">
                 </div>
@@ -637,6 +646,8 @@ function submitBatchPayment() {
     let confirmMsg = `确认为 ${selectedEOIds.length} 个EO付款，总金额 SGD ${parseFloat(pay_amount).toFixed(2)}？`;
     if (payment_source === 'prepayment') {
         confirmMsg += `\n\n将从 ${currentSupplierName} 的预付账款中按时间顺序自动抵消。`;
+    } else if (payment_source === 'voucher') {
+        confirmMsg += `\n\n付款来源：Voucher（不扣预付余额，不需匹配银行流水，不自动生成日记账）。`;
     }
 
     if (confirm(confirmMsg)) {

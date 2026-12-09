@@ -329,10 +329,10 @@ def _matched_payment_ids(payment_ids):
 def _needs_bank_match(payment):
     """这笔付款确认前是否需要银行流水佐证
 
-    纯预付款抵扣（payment_source='prepayment'）不走银行，根本不会有流水，
-    要求匹配就永远确认不了；混合付款里有银行部分，仍然要匹配。
+    纯预付款抵扣（prepayment）和 Voucher 抵付（voucher）都不走银行，根本不会有流水，
+    要求匹配就永远确认不了；只有银行付款和混合付款（含银行部分）需要匹配。
     """
-    return payment.payment_source != 'prepayment'
+    return payment.payment_source in ('bank', 'mixed')
 
 
 @project_payment.route('/<int:payment_id>/reconcile', methods=['POST'])

@@ -19,6 +19,7 @@
     .badge-bank { background-color: #28a745; }
     .badge-prepayment { background-color: #17a2b8; }
     .badge-mixed { background-color: #6f42c1; }
+    .badge-voucher { background-color: #fd7e14; }
     .badge-confirmed { background-color: #28a745; }
     .badge-cancelled { background-color: #dc3545; }
     .badge-draft { background-color: #6c757d; }
@@ -69,6 +70,7 @@
                         <option value="bank" {% if current_filters.payment_source == 'bank' %}selected{% endif %}>银行付款</option>
                         <option value="prepayment" {% if current_filters.payment_source == 'prepayment' %}selected{% endif %}>预付账款</option>
                         <option value="mixed" {% if current_filters.payment_source == 'mixed' %}selected{% endif %}>混合付款</option>
+                        <option value="voucher" {% if current_filters.payment_source == 'voucher' %}selected{% endif %}>Voucher</option>
                     </select>
                 </div>
                 <div class="col-auto">
@@ -192,6 +194,8 @@
                                 {% if p.matched_tx_count > 2 %}<span class="text-muted"> +{{ p.matched_tx_count - 2 }}</span>{% endif %}
                             {% elif p.payment_source == 'prepayment' %}
                                 <span class="text-muted">预付款抵扣</span>
+                            {% elif p.payment_source == 'voucher' %}
+                                <span class="text-muted">Voucher 抵付</span>
                             {% else %}
                                 <span class="text-muted">-</span>
                             {% endif %}

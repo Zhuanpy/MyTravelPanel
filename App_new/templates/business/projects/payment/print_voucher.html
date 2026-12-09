@@ -278,7 +278,7 @@
                         <td><strong>Method</strong></td>
                         <td>:</td>
                         {# 打印单据用英文（模型的 payment_source_display 是中文，供系统界面用） #}
-                        {% set _method_en = {'bank': 'Bank Transfer', 'prepayment': 'Prepayment', 'mixed': 'Bank Transfer + Prepayment'} %}
+                        {% set _method_en = {'bank': 'Bank Transfer', 'prepayment': 'Prepayment', 'mixed': 'Bank Transfer + Prepayment', 'voucher': 'Voucher'} %}
                         <td>{{ _method_en.get(payment.payment_source, payment.payment_source or '-') }}</td>
                     </tr>
                     {% if payment.remarks %}
