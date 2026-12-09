@@ -209,26 +209,41 @@ def goto_project():
     """
     from App_new.business.projects.models.project import ProjectHeader
 
-    hid = (request.args.get('hid') or '').strip()
-    if not hid:
+    import re
+    import unicodedata
+
+    raw = (request.args.get('hid') or '').strip()
+    if not raw:
         flash('请输入 HID 号码', 'warning')
         return redirect(url_for('business_projects.list.list_projects'))
 
-    # 1) 精确匹配 HID
-    header = ProjectHeader.query.filter_by(hid=hid).first()
+    # 规范化：全角转半角（中文输入法会打出「１２０５」「Ｈ」），
+    # 去掉空格/横杠等符号，统一大写
+    hid = re.sub(r'[^0-9A-Za-z]', '', unicodedata.normalize('NFKC', raw)).upper()
+    if not hid:
+        flash(f'未找到 HID 为 "{raw}" 的项目', 'warning')
+        return redirect(url_for('business_projects.list.list_projects'))
 
-    # 2) 用户可能只输入了数字，补全前缀 H 再精确匹配
-    if not header and hid.isdigit():
-        header = ProjectHeader.query.filter_by(hid=f'H{hid}').first()
+    # 1) HID 统一是「H + 数字」：带不带 H 都按 H + 数字精确匹配
+    digits = hid[1:] if hid.startswith('H') else hid
+    header = None
+    if digits.isdigit():
+        header = ProjectHeader.query.filter_by(hid=f'H{digits}').first()
 
-    # 3) 模糊匹配（取最新一个）
+    # 2) 其它格式按原样精确匹配
     if not header:
+        header = ProjectHeader.query.filter_by(hid=hid).first()
+
+    # 3) 模糊匹配（取最新一个）—— 只给非编号格式的输入用。
+    #    输入的是编号（100 / H100）却精确匹配不到，说明这个 HID 不存在，
+    #    不能按包含去猜，否则 100 会跳到 H1100，比报「未找到」更误导
+    if not header and not digits.isdigit():
         header = ProjectHeader.query.filter(
             ProjectHeader.hid.ilike(f'%{hid}%')
         ).order_by(ProjectHeader.id.desc()).first()
 
     if not header:
-        flash(f'未找到 HID 为 "{hid}" 的项目', 'warning')
+        flash(f'未找到 HID 为 "{raw}" 的项目', 'warning')
         return redirect(url_for('business_projects.list.list_projects'))
 
     # 权限检查
