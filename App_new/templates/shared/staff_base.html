@@ -1077,26 +1077,30 @@
 
     {% block extra_js %}{% endblock %}
 
-    <!-- 逾期任务提醒弹窗 -->
+    <!-- 逾期 / 今日到期任务提醒弹窗 -->
     <div class="modal fade" id="overdueTasksModal" tabindex="-1" aria-labelledby="overdueTasksModalLabel" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content">
                 <div class="modal-header bg-danger text-white">
                     <h5 class="modal-title" id="overdueTasksModalLabel">
-                        <i class="fas fa-exclamation-triangle me-2"></i>逾期任务提醒
+                        <i class="fas fa-exclamation-triangle me-2"></i>任务到期提醒
                     </h5>
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
-                <div class="modal-body">
-                    <p class="mb-3">您有 <strong id="overdueCount" class="text-danger fs-4">0</strong> 个任务已逾期，请尽快处理：</p>
-                    <div id="overdueTasksList" style="max-height: 300px; overflow-y: auto;">
-                        <!-- 逾期任务列表将在这里动态生成 -->
+                <div class="modal-body" style="max-height: 420px; overflow-y: auto;">
+                    <div id="overdueTasksSection">
+                        <p class="mb-2">已逾期 <strong id="overdueCount" class="text-danger fs-5">0</strong> 个，请尽快处理：</p>
+                        <div id="overdueTasksList" class="mb-3"></div>
+                    </div>
+                    <div id="dueTodaySection">
+                        <p class="mb-2">今天到期 <strong id="dueTodayCount" class="text-warning fs-5">0</strong> 个：</p>
+                        <div id="dueTodayList"></div>
                     </div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">稍后处理</button>
-                    <a href="{{ url_for('utils_blue.render_todo_list') }}" class="btn btn-danger">
-                        <i class="fas fa-tasks me-1"></i>前往任务列表
+                    <a href="{{ url_for('utils_blue.render_todo_list') }}?tab=project-reminders" class="btn btn-danger">
+                        <i class="fas fa-tasks me-1"></i>前往项目提醒
                     </a>
                 </div>
             </div>
@@ -1104,77 +1108,91 @@
     </div>
 
     <script>
-        // 逾期任务提醒检查
+        // 任务到期提醒：页面加载时检查一次，页面一直开着则每小时检查一次
         (function() {
-            // 每小时提醒一次（记录上次提醒的时间戳）
-            const REMINDER_KEY = 'overdue_tasks_reminded_time';
-            const REMINDER_INTERVAL = 60 * 60 * 1000; // 1小时（毫秒）
-            const now = Date.now();
-            const lastReminded = parseInt(localStorage.getItem(REMINDER_KEY) || '0', 10);
+            // 记录上次检查时间（所有标签页共用，避免多开标签重复弹窗）
+            const CHECK_KEY = 'overdue_tasks_reminded_time';
+            const CHECK_INTERVAL = 60 * 60 * 1000; // 1小时
+            const TICK = 60 * 1000;                // 每分钟看一眼是否满1小时
 
-            // 距离上次提醒不足1小时，不再提醒
-            if (now - lastReminded < REMINDER_INTERVAL) {
-                return;
-            }
-
-            // 页面加载完成后检查逾期任务
-            document.addEventListener('DOMContentLoaded', function() {
-                fetch('/utils/todos/overdue')
-                    .then(response => response.json())
-                    .then(data => {
-                        if (data.success && data.count > 0) {
-                            // 更新弹窗内容
-                            document.getElementById('overdueCount').textContent = data.count;
-
-                            // 生成任务列表
-                            const listContainer = document.getElementById('overdueTasksList');
-                            let html = '<ul class="list-group">';
-                            data.todos.slice(0, 5).forEach(todo => {
-                                const dueDate = todo.due_date ? new Date(todo.due_date).toLocaleDateString('zh-CN') : '未设置';
-                                const priorityClass = todo.priority === 1 ? 'danger' : (todo.priority === 2 ? 'warning' : 'info');
-                                const priorityText = todo.priority === 1 ? '高' : (todo.priority === 2 ? '中' : '低');
-                                // 计算逾期天数
-                                let overdueDays = '';
-                                if (todo.due_date) {
-                                    const days = Math.floor((new Date() - new Date(todo.due_date)) / (1000 * 60 * 60 * 24));
-                                    if (days > 0) overdueDays = `<span class="text-danger fw-bold">（逾期${days}天）</span>`;
-                                }
-                                html += `
-                                    <li class="list-group-item d-flex justify-content-between align-items-start">
-                                        <div class="ms-2 me-auto">
-                                            <div class="fw-bold">${escapeHtml(todo.title)}</div>
-                                            <small class="text-muted">截止: ${dueDate}</small> ${overdueDays}
-                                        </div>
-                                        <span class="badge bg-${priorityClass}">${priorityText}</span>
-                                    </li>
-                                `;
-                            });
-                            if (data.count > 5) {
-                                html += `<li class="list-group-item text-center text-muted">还有 ${data.count - 5} 个逾期任务...</li>`;
-                            }
-                            html += '</ul>';
-                            listContainer.innerHTML = html;
-
-                            // 显示弹窗
-                            const modal = new bootstrap.Modal(document.getElementById('overdueTasksModal'));
-                            modal.show();
-
-                            // 记录本次提醒时间
-                            localStorage.setItem(REMINDER_KEY, Date.now().toString());
-                        }
-                    })
-                    .catch(error => {
-                        console.error('检查逾期任务失败:', error);
-                    });
-            });
-
-            // HTML转义函数
             function escapeHtml(text) {
                 if (!text) return '';
                 const div = document.createElement('div');
                 div.textContent = text;
                 return div.innerHTML;
             }
+
+            function renderList(todos, isOverdue) {
+                let html = '<ul class="list-group">';
+                todos.slice(0, 5).forEach(todo => {
+                    const due = todo.due_date ? new Date(todo.due_date) : null;
+                    let dueText = '未设置';
+                    let extra = '';
+                    if (due) {
+                        if (isOverdue) {
+                            dueText = due.toLocaleString('zh-CN', {month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'});
+                            const days = Math.floor((new Date() - due) / (1000 * 60 * 60 * 24));
+                            if (days > 0) extra = `<span class="text-danger fw-bold">（逾期${days}天）</span>`;
+                        } else {
+                            dueText = '今天 ' + due.toLocaleTimeString('zh-CN', {hour: '2-digit', minute: '2-digit'});
+                        }
+                    }
+                    const priorityClass = todo.priority === 1 ? 'danger' : (todo.priority === 2 ? 'warning' : 'info');
+                    const priorityText = todo.priority === 1 ? '高' : (todo.priority === 2 ? '中' : '低');
+                    const title = todo.project_url
+                        ? `<a href="${todo.project_url}" class="text-decoration-none">${escapeHtml(todo.title)}</a>`
+                        : escapeHtml(todo.title);
+                    html += `
+                        <li class="list-group-item d-flex justify-content-between align-items-start">
+                            <div class="ms-2 me-auto">
+                                <div class="fw-bold">${title}</div>
+                                <small class="text-muted">截止: ${dueText}</small> ${extra}
+                            </div>
+                            <span class="badge bg-${priorityClass}">${priorityText}</span>
+                        </li>`;
+                });
+                if (todos.length > 5) {
+                    html += `<li class="list-group-item text-center text-muted">还有 ${todos.length - 5} 个...</li>`;
+                }
+                return html + '</ul>';
+            }
+
+            function checkDueTasks() {
+                const modalEl = document.getElementById('overdueTasksModal');
+                if (!modalEl || modalEl.classList.contains('show')) return; // 弹窗还开着就不重复弹
+
+                const lastChecked = parseInt(localStorage.getItem(CHECK_KEY) || '0', 10);
+                if (Date.now() - lastChecked < CHECK_INTERVAL) return;
+                // 先占位，防止多个标签页同时请求
+                localStorage.setItem(CHECK_KEY, Date.now().toString());
+
+                fetch('/utils/todos/overdue')
+                    .then(response => response.json())
+                    .then(data => {
+                        if (!data.success) return;
+                        const overdue = data.todos || [];
+                        const dueToday = data.due_today || [];
+                        if (overdue.length === 0 && dueToday.length === 0) return;
+
+                        document.getElementById('overdueTasksSection').style.display = overdue.length ? '' : 'none';
+                        document.getElementById('overdueCount').textContent = overdue.length;
+                        document.getElementById('overdueTasksList').innerHTML = renderList(overdue, true);
+
+                        document.getElementById('dueTodaySection').style.display = dueToday.length ? '' : 'none';
+                        document.getElementById('dueTodayCount').textContent = dueToday.length;
+                        document.getElementById('dueTodayList').innerHTML = renderList(dueToday, false);
+
+                        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+                    })
+                    .catch(error => {
+                        console.error('检查到期任务失败:', error);
+                    });
+            }
+
+            document.addEventListener('DOMContentLoaded', function() {
+                checkDueTasks();
+                setInterval(checkDueTasks, TICK);
+            });
         })();
     </script>
 </body>

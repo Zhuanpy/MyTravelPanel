@@ -862,28 +862,41 @@ def todo_statistics():
 @login_required
 @staff_only
 def get_overdue_todos():
-    """获取当前用户已逾期未完成的任务"""
+    """获取当前用户已逾期 + 今天到期（还没到点）的未完成任务"""
     try:
         from sqlalchemy import or_
         now = datetime.now()
+        today_end = now.replace(hour=23, minute=59, second=59, microsecond=999999)
 
-        # 查询逾期未完成的任务（分配给当前用户的 + 当前用户创建但未分配的）
-        query = Todo.query.filter(
+        # 未完成、有截止时间、属于当前用户（分配给当前用户的 + 当前用户创建但未分配的）
+        base_query = Todo.query.filter(
             Todo.is_completed == False,
             Todo.due_date.isnot(None),
-            Todo.due_date < now,
             or_(
                 Todo.assigned_to == current_user.id,
                 (Todo.user_id == current_user.id) & (Todo.assigned_to.is_(None))
             )
-        ).order_by(Todo.due_date.asc())
+        )
 
-        overdue_todos = query.all()
+        overdue_todos = base_query.filter(Todo.due_date < now).order_by(Todo.due_date.asc()).all()
+        due_today_todos = base_query.filter(
+            Todo.due_date >= now,
+            Todo.due_date <= today_end
+        ).order_by(Todo.due_date.asc()).all()
+
+        def serialize(todo):
+            item = todo.to_dict()
+            # 项目提醒：附上项目详情链接，弹窗里可直接点进项目
+            if todo.source_type == 'project_reminder' and todo.source_id:
+                item['project_url'] = f'/projects/detail/{todo.source_id}'
+            return item
 
         return jsonify({
             'success': True,
             'count': len(overdue_todos),
-            'todos': [todo.to_dict() for todo in overdue_todos]
+            'todos': [serialize(todo) for todo in overdue_todos],
+            'due_today_count': len(due_today_todos),
+            'due_today': [serialize(todo) for todo in due_today_todos]
         })
 
     except Exception as e:
