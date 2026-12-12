@@ -204,8 +204,10 @@
         .seg-point-right { min-width: 0; }
         /* 时间/日期列不压缩，日期保持一行 */
         .seg-point-when { flex-shrink: 0; }
-        /* 城市名作大标题（如 "Jinan 济南"），比原来的三字码长，字号略收、允许换行 */
-        .seg-point-code { font-size: 19px; font-weight: bold; color: #333; line-height: 1.2; word-break: break-word; }
+        /* 城市名作大标题（如 "Jinan 济南"）；长城市名按宽度分档缩小字号，见 point_title 宏 */
+        .seg-point-code { font-size: 17px; font-weight: bold; color: #333; line-height: 1.2; }
+        .seg-point-code-sm { font-size: 14px; }
+        .seg-point-code .nowrap { white-space: nowrap; }
         .seg-point-iata { font-size: 11px; font-weight: bold; color: #555; letter-spacing: 1px; margin-top: 2px; }
         /* 机场全称：同一城市多机场（如北京 PEK/PKX）时靠三字码不够明确，必须写清是哪个机场 */
         .seg-point-airport { font-size: 9px; color: #777; margin-top: 1px; line-height: 1.3; }
@@ -418,7 +420,12 @@
     {% set city_en = info.get('city_en', '') %}
     {% set city_cn = info.get('city_cn', '') %}
     {% if city_en or city_cn %}
-    <div class="seg-point-code">{{ city_en }}{% if city_cn %} {{ city_cn }}{% endif %}</div>
+    {# 按显示宽度分档缩字号：中文字约占两个英文字符宽。英文/中文各自不断行，
+       实在放不下时只在两者之间换行（英文一行、中文一行），不会把 "Ho Chi Minh" 拦腰截断 #}
+    {% set name_width = (city_en|length) + (city_cn|length) * 2 + (1 if city_en and city_cn else 0) %}
+    {# 只分两档且差距小：同一航段里一长一短（Beijing / Kota Kinabalu）时大小不会悬殊 #}
+    {% set size_class = '' if name_width <= 17 else 'seg-point-code-sm' %}
+    <div class="seg-point-code {{ size_class }}">{% if city_en %}<span class="nowrap">{{ city_en }}</span>{% endif %}{% if city_en and city_cn %} {% endif %}{% if city_cn %}<span class="nowrap">{{ city_cn }}</span>{% endif %}</div>
     <div class="seg-point-iata">{{ iata|upper }}</div>
     {% else %}
     <div class="seg-point-code">{{ iata|upper }}</div>
