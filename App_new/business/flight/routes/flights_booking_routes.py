@@ -666,7 +666,8 @@ def print_itinerary(order_id):
         airports = AirportData.query.filter(AirportData.airport_IATA.in_(iata_codes)).all()
         for ap in airports:
             airport_map[ap.airport_IATA] = {
-                'city_en': ap.city_name_en or ap.airport_IATA,
+                # 英文城市名缺失时留空（模板只显示中文城市名），不要拿三字码顶替，否则会出现 "SIN 新加坡 / SIN"
+                'city_en': (ap.city_name_en or '').strip(),
                 'city_cn': ap.city_name or '',  # 中文城市名（行程单双语显示）
                 'airport_en': ap.airport_name_en or ap.airport_IATA,
                 'airport_cn': ap.airport_name_cn or '',
