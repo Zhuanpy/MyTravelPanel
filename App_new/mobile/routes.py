@@ -524,21 +524,8 @@ def flight_tools():
 def flight_conversion():
     """移动端机票行程转换"""
     from App_new.utils.ConvertFlightItinerary import format_flight_info
-    from App_new.business.flight.models.models import AirportData
-
-    def city_language(city_name):
-        """获取城市中英文名"""
-        if not city_name:
-            return "未知机场", "Unknown Airport"
-        try:
-            airport = AirportData.query.with_entities(
-                AirportData.airport_name_cn, AirportData.airport_name_en
-            ).filter_by(airport_IATA=city_name).first()
-            if not airport:
-                return "未知机场", "Unknown Airport"
-            return airport
-        except Exception:
-            return "未知机场", "Unknown Airport"
+    # 与网页版共用：英文输出城市名，一城多机场才输出机场名
+    from App_new.business.flight.routes.flights_itinerary_routes import city_language
 
     output_text = ""
     error_msg = ""

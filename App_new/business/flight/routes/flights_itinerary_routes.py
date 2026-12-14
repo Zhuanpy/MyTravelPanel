@@ -19,30 +19,109 @@ def init_cache(app):
         'CACHE_DEFAULT_TIMEOUT': 300
     })
 
-def city_language(city_name: str):
-    if not city_name:  # 检查输入是否为空
-        print(f"city_language called with empty city_name")
+# 一城多机场：英文行程只写城市名分不清是哪个机场，这些三字码输出机场英文名。
+# 不按机场表里同城市计数来判断——表里混着城市代码(TYO/OSA)、军用机场(XSP 新加坡
+# Seletar、BWH 槟城空军基地)和外国同名城市(加拿大 Sydney)，算出来新加坡也成了多机场。
+MULTI_AIRPORT_NAMES_EN = {
+    # 中国
+    'PEK': 'Beijing Capital International Airport',
+    'PKX': 'Beijing Daxing International Airport',
+    'PVG': 'Shanghai Pudong International Airport',
+    'SHA': 'Shanghai Hongqiao International Airport',
+    'CTU': 'Chengdu Shuangliu International Airport',
+    'TFU': 'Chengdu Tianfu International Airport',
+    'TPE': 'Taiwan Taoyuan International Airport',
+    'TSA': 'Taipei Songshan Airport',
+    # 日韩
+    'NRT': 'Tokyo Narita International Airport',
+    'HND': 'Tokyo Haneda Airport',
+    'KIX': 'Osaka Kansai International Airport',
+    'ITM': 'Osaka Itami Airport',
+    'ICN': 'Seoul Incheon International Airport',
+    'GMP': 'Seoul Gimpo International Airport',
+    # 东南亚
+    'BKK': 'Bangkok Suvarnabhumi Airport',
+    'DMK': 'Bangkok Don Mueang International Airport',
+    'CGK': 'Jakarta Soekarno-Hatta International Airport',
+    'HLP': 'Jakarta Halim Perdanakusuma International Airport',
+    'KUL': 'Kuala Lumpur International Airport',
+    'SZB': 'Kuala Lumpur Subang Airport',
+    # 中东/欧洲
+    'DXB': 'Dubai International Airport',
+    'DWC': 'Dubai Al Maktoum International Airport',
+    'IST': 'Istanbul Airport',
+    'SAW': 'Istanbul Sabiha Gokcen International Airport',
+    'LHR': 'London Heathrow Airport',
+    'LGW': 'London Gatwick Airport',
+    'STN': 'London Stansted Airport',
+    'LTN': 'London Luton Airport',
+    'LCY': 'London City Airport',
+    'CDG': 'Paris Charles de Gaulle Airport',
+    'ORY': 'Paris Orly Airport',
+    'FCO': 'Rome Fiumicino Airport',
+    'CIA': 'Rome Ciampino Airport',
+    'MXP': 'Milan Malpensa Airport',
+    'LIN': 'Milan Linate Airport',
+    'BGY': 'Milan Bergamo Airport',
+    'SVO': 'Moscow Sheremetyevo International Airport',
+    'DME': 'Moscow Domodedovo International Airport',
+    'VKO': 'Moscow Vnukovo International Airport',
+    # 美洲
+    'JFK': 'New York John F. Kennedy International Airport',
+    'LGA': 'New York LaGuardia Airport',
+    'EWR': 'Newark Liberty International Airport',
+    'IAD': 'Washington Dulles International Airport',
+    'DCA': 'Washington Reagan National Airport',
+    'ORD': "Chicago O'Hare International Airport",
+    'MDW': 'Chicago Midway International Airport',
+    'IAH': 'Houston George Bush Intercontinental Airport',
+    'HOU': 'Houston Hobby Airport',
+    'GRU': 'Sao Paulo Guarulhos International Airport',
+    'CGH': 'Sao Paulo Congonhas Airport',
+    'YYZ': 'Toronto Pearson International Airport',
+    'YTZ': 'Toronto Billy Bishop City Airport',
+}
+
+
+def _clean_city_name_en(city_en):
+    """机场表里的城市英文名多是全大写（JINAN、HOUSTON,TX），转成首字母大写并去掉州代码"""
+    city_en = (city_en or '').strip()
+    if ',' in city_en:
+        city_en = city_en.split(',')[0].strip()
+    if city_en.isupper():
+        city_en = city_en.title()
+    return city_en
+
+
+def city_language(iata_code: str):
+    """三字码 → (中文名, 英文名)
+
+    中文保持原样用 airport_name_cn；英文用城市名（Jinan），
+    只有一城多机场（PVG/SHA、NRT/HND…）才用机场英文名区分。
+    """
+    if not iata_code:
         return "未知机场", "Unknown Airport"
 
+    iata_code = iata_code.strip().upper()
     try:
-        print(f"city_language called with city_name: {city_name}")
-        # 只查询需要的列，减少查询开销
         airport = AirportData.query.with_entities(
-            AirportData.airport_name_cn, AirportData.airport_name_en
-        ).filter_by(airport_IATA=city_name).first()
+            AirportData.airport_name_cn, AirportData.airport_name_en, AirportData.city_name_en
+        ).filter_by(airport_IATA=iata_code).first()
 
-        if not airport:  # 检查查询结果是否为空
-            print(f"No airport data found for IATA code: {city_name}")
-            return "未知机场", "Unknown Airport"
+        if not airport:
+            print(f"No airport data found for IATA code: {iata_code}")
+            return "未知机场", MULTI_AIRPORT_NAMES_EN.get(iata_code, "Unknown Airport")
 
-        name_cn, name_en = airport  # 解包查询结果
-        print(f"Found airport data: {name_cn}, {name_en}")
+        name_cn, airport_en, city_en = airport
+        if iata_code in MULTI_AIRPORT_NAMES_EN:
+            name_en = MULTI_AIRPORT_NAMES_EN[iata_code]
+        else:
+            # 没有城市英文名时退回机场英文名
+            name_en = _clean_city_name_en(city_en) or airport_en
         return name_cn, name_en
     except Exception as e:
-        # 打印错误日志（可选）
-        print(f"Error fetching airport data for {city_name}: {e}")
         import traceback
-        print(f"Traceback: {traceback.format_exc()}")
+        print(f"Error fetching airport data for {iata_code}: {e}\n{traceback.format_exc()}")
         return "未知机场", "Unknown Airport"
 
 def request_schedule_data(flight_number):
