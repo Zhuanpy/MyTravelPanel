@@ -86,6 +86,7 @@
     .col-itin { width: auto; }
     .col-date { width: 90px; }
     .col-client { width: 130px; }
+    .col-contact { width: 120px; }
     .col-dp-date { width: 90px; }
     .col-currency { width: 50px; }
     .col-amount { width: 100px; }
@@ -232,6 +233,7 @@
                         <th class="col-inv sortable" data-sort="invoice_number" title="点击按 INV NO 排序">INV NO <span class="sort-icon"></span></th>
                         <th class="col-hid sortable" data-sort="hid" title="点击按 HID 排序">HID <span class="sort-icon"></span></th>
                         <th class="col-company">COMPANY</th>
+                        <th class="col-contact">CONTACT</th>
                         <th class="col-date">INV.DATE</th>
                         <th class="col-client">CLIENT NAME</th>
                         <th class="col-dp-date">DP.DATE</th>
@@ -245,7 +247,7 @@
                 </tbody>
                 <tfoot id="tableFoot" style="display: none;">
                     <tr class="table-info font-weight-bold">
-                        <td colspan="7" class="text-right">筛选记录数: <span id="statTotalCount">0</span> 条</td>
+                        <td colspan="8" class="text-right">筛选记录数: <span id="statTotalCount">0</span> 条</td>
                         <td>TOTAL</td>
                         <td class="text-right" id="statTotalAmount">$0.00</td>
                         <td class="text-right" id="statTotalBalance">$0.00</td>
@@ -762,6 +764,7 @@ class SOAManager {
                 <td><a href="/projects/invoice/${inv.invoice_id}" target="_blank">${inv.invoice_number || '-'}</a></td>
                 <td><a href="/projects/detail/${inv.header_id}" target="_blank">${inv.hid || '-'}</a></td>
                 <td title="${inv.corporate_name || ''}">${inv.corporate_name || '-'}</td>
+                <td title="${inv.contact || ''}">${inv.contact || '-'}</td>
                 <td>${inv.invoice_date || '-'}</td>
                 <td title="${inv.client_name || ''}">${inv.client_name || '-'}</td>
                 <td>${inv.dep_date || '-'}</td>

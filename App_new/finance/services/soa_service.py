@@ -319,6 +319,7 @@ class SOAService:
                 'hid': header.hid,
                 'corporate_name': header.company.company_name if header.company else None,
                 'client_name': header.leader_member_name or header.leader_name or header.contact,
+                'contact': header.contact or '',
                 'itin_desc': itin_desc,
                 'dep_date': dep_date,
                 'currency': inv.currency or 'SGD',
@@ -507,12 +508,13 @@ class SOAService:
             # 与列表页同一套排序（下面按公司分组是稳定排序，组内即此顺序）
             self._apply_sort(invoice_rows, sort_by, sort_dir)
 
-            # 准备 Excel 行：列顺序固定为 INV NO / HID / COMPANY / INV.DATE / CLIENT / DP.DATE / ITIN / CCY / AMOUNT / BAL
+            # 准备 Excel 行：列顺序固定为 INV NO / HID / COMPANY / CONTACT / INV.DATE / CLIENT / DP.DATE / ITIN / CCY / AMOUNT / BAL
             def _data_row(r):
                 return {
                     'INV NO': r['invoice_number'] or '',
                     'HID': r['hid'] or '',
                     'COMPANY': r['corporate_name'] or '',
+                    'CONTACT': r['contact'] or '',
                     'INV.DATE': r['invoice_date'] or '',
                     'CLIENT NAME': r['client_name'] or '',
                     'DP.DATE': r['dep_date'] or '',
@@ -542,6 +544,7 @@ class SOAService:
                     'INV NO': '',
                     'HID': '',
                     'COMPANY': company or '',
+                    'CONTACT': '',
                     'INV.DATE': '',
                     'CLIENT NAME': '',
                     'DP.DATE': '',
@@ -581,6 +584,7 @@ class SOAService:
                     'INV NO': '',
                     'HID': '',
                     'COMPANY': '',
+                    'CONTACT': '',
                     'INV.DATE': '',
                     'CLIENT NAME': '',
                     'DP.DATE': '',
@@ -601,18 +605,19 @@ class SOAService:
 
                 worksheet = writer.sheets['SOA Data']
 
-                # 设置列宽（A..J 对应 INV NO, HID, COMPANY, INV.DATE, CLIENT, DP.DATE, ITIN, CCY, AMOUNT, BAL）
+                # 设置列宽（A..K 对应 INV NO, HID, COMPANY, CONTACT, INV.DATE, CLIENT, DP.DATE, ITIN, CCY, AMOUNT, BAL）
                 column_widths = {
                     'A': 12,  # INV NO
                     'B': 10,  # HID
                     'C': 25,  # COMPANY
-                    'D': 12,  # INV.DATE
-                    'E': 25,  # CLIENT NAME
-                    'F': 12,  # DP.DATE
-                    'G': 30,  # ITIN DESCRIPTION
-                    'H': 8,   # CCY
-                    'I': 12,  # AMOUNT
-                    'J': 12,  # BAL
+                    'D': 20,  # CONTACT
+                    'E': 12,  # INV.DATE
+                    'F': 25,  # CLIENT NAME
+                    'G': 12,  # DP.DATE
+                    'H': 30,  # ITIN DESCRIPTION
+                    'I': 8,   # CCY
+                    'J': 12,  # AMOUNT
+                    'K': 12,  # BAL
                 }
                 for col, width in column_widths.items():
                     worksheet.column_dimensions[col].width = width
@@ -627,11 +632,11 @@ class SOAService:
                     cell.fill = header_fill
                     cell.alignment = header_alignment
 
-                # AMOUNT(第 9 列, idx 8) 与 BAL(第 10 列, idx 9) 设置货币格式
+                # AMOUNT(第 10 列, idx 9) 与 BAL(第 11 列, idx 10) 设置货币格式
                 for row in worksheet.iter_rows(min_row=2):
-                    if len(row) > 9:
-                        row[8].number_format = '$#,##0.00'
+                    if len(row) > 10:
                         row[9].number_format = '$#,##0.00'
+                        row[10].number_format = '$#,##0.00'
 
                 # 小计行样式（浅黄底、加粗）
                 subtotal_fill = PatternFill(start_color="FFF3CD", end_color="FFF3CD", fill_type="solid")
@@ -642,9 +647,9 @@ class SOAService:
                     for cell in row_cells:
                         cell.fill = subtotal_fill
                         cell.font = subtotal_font
-                    if len(row_cells) > 9:
-                        row_cells[8].number_format = '$#,##0.00'
+                    if len(row_cells) > 10:
                         row_cells[9].number_format = '$#,##0.00'
+                        row_cells[10].number_format = '$#,##0.00'
 
                 # 总计行样式（仅当有多家公司时存在）
                 if grand_total_row_index is not None:
@@ -655,9 +660,9 @@ class SOAService:
                     for cell in total_row:
                         cell.fill = total_fill
                         cell.font = total_font
-                    if len(total_row) > 9:
-                        total_row[8].number_format = '$#,##0.00'
+                    if len(total_row) > 10:
                         total_row[9].number_format = '$#,##0.00'
+                        total_row[10].number_format = '$#,##0.00'
 
                 # 添加公司付款账户信息
                 bank_info_start_row = worksheet.max_row + 3
@@ -709,7 +714,7 @@ class SOAService:
                 spaceAfter=0
             )
 
-            # 把每条发票行转成 PDF 表格行（列顺序：INV NO/HID/COMPANY/INV.DATE/CLIENT/DP.DATE/ITIN/CCY/AMOUNT/BAL）
+            # 把每条发票行转成 PDF 表格行（列顺序：INV NO/HID/COMPANY/CONTACT/INV.DATE/CLIENT/DP.DATE/ITIN/CCY/AMOUNT/BAL）
             collected = []  # list of dict: {company, amount, balance, row}
             for r in invoice_rows:
                 company_name = r['corporate_name'] or ''
@@ -717,6 +722,7 @@ class SOAService:
                     Paragraph(r['invoice_number'] or '', batch_wrap_style),
                     Paragraph(r['hid'] or '', batch_wrap_style),
                     Paragraph(company_name, batch_wrap_style),
+                    Paragraph(r['contact'] or '', batch_wrap_style),
                     Paragraph(r['invoice_date'] or '', batch_wrap_style),
                     Paragraph(r['client_name'] or '', batch_wrap_style),
                     Paragraph(r['dep_date'] or '', batch_wrap_style),
@@ -758,11 +764,12 @@ class SOAService:
             )
 
             def _make_subtotal_row(company, amount_sub, bal_sub, count):
-                # 列：INV NO / HID / COMPANY / INV.DATE / CLIENT / DP.DATE / ITIN / CCY / AMOUNT / BAL
+                # 列：INV NO / HID / COMPANY / CONTACT / INV.DATE / CLIENT / DP.DATE / ITIN / CCY / AMOUNT / BAL
                 return [
                     Paragraph('', subtotal_wrap_style),
                     Paragraph('', subtotal_wrap_style),
                     Paragraph(f"<b>{company or ''}</b>", subtotal_wrap_style),
+                    Paragraph('', subtotal_wrap_style),
                     Paragraph('', subtotal_wrap_style),
                     Paragraph('', subtotal_wrap_style),
                     Paragraph('', subtotal_wrap_style),
@@ -810,6 +817,7 @@ class SOAService:
             grand_total_pdf_index = None
             if len(companies_seen) > 1:
                 pdf_data.append([
+                    Paragraph('', total_wrap_style),
                     Paragraph('', total_wrap_style),
                     Paragraph('', total_wrap_style),
                     Paragraph('', total_wrap_style),
@@ -872,11 +880,12 @@ class SOAService:
                 spaceAfter=0
             )
 
-            # 创建表格（10 列：INV NO/HID/COMPANY/INV.DATE/CLIENT/DP.DATE/ITIN/CCY/AMOUNT/BAL）
+            # 创建表格（11 列：INV NO/HID/COMPANY/CONTACT/INV.DATE/CLIENT/DP.DATE/ITIN/CCY/AMOUNT/BAL）
             table_data = [
                 [Paragraph('INV NO', batch_header_style),
                  Paragraph('HID', batch_header_style),
                  Paragraph('COMPANY', batch_header_style),
+                 Paragraph('CONTACT', batch_header_style),
                  Paragraph('INV.DATE', batch_header_style),
                  Paragraph('CLIENT NAME', batch_header_style),
                  Paragraph('DP.DATE', batch_header_style),
@@ -886,7 +895,7 @@ class SOAService:
                  Paragraph('BAL', batch_header_style)]
             ] + pdf_data
 
-            table = Table(table_data, colWidths=[0.7*inch, 0.55*inch, 1.65*inch, 0.7*inch, 1.4*inch, 0.7*inch, 1.65*inch, 0.5*inch, 0.85*inch, 0.85*inch])
+            table = Table(table_data, colWidths=[0.7*inch, 0.55*inch, 1.25*inch, 1.0*inch, 0.82*inch, 1.05*inch, 0.82*inch, 1.35*inch, 0.5*inch, 0.8*inch, 0.8*inch])
 
             # 基础样式：表头绿、数据行浅灰、整表网格
             style_cmds = [
