@@ -19,7 +19,7 @@ def init_cache(app):
         'CACHE_DEFAULT_TIMEOUT': 300
     })
 
-# 一城多机场：英文行程只写城市名分不清是哪个机场，这些三字码输出机场英文名。
+# 一城多机场：行程只写城市名分不清是哪个机场，这些三字码输出机场名（中文见 MULTI_AIRPORT_NAMES_CN）。
 # 不按机场表里同城市计数来判断——表里混着城市代码(TYO/OSA)、军用机场(XSP 新加坡
 # Seletar、BWH 槟城空军基地)和外国同名城市(加拿大 Sydney)，算出来新加坡也成了多机场。
 MULTI_AIRPORT_NAMES_EN = {
@@ -83,6 +83,77 @@ MULTI_AIRPORT_NAMES_EN = {
 }
 
 
+# 同一批一城多机场的中文名（中文行程用）；键必须和 MULTI_AIRPORT_NAMES_EN 一致
+MULTI_AIRPORT_NAMES_CN = {
+    'PEK': '北京首都国际机场',
+    'PKX': '北京大兴国际机场',
+    'PVG': '上海浦东国际机场',
+    'SHA': '上海虹桥国际机场',
+    'CTU': '成都双流国际机场',
+    'TFU': '成都天府国际机场',
+    'TPE': '台北桃园国际机场',
+    'TSA': '台北松山机场',
+    'NRT': '东京成田国际机场',
+    'HND': '东京羽田机场',
+    'KIX': '大阪关西国际机场',
+    'ITM': '大阪伊丹机场',
+    'ICN': '首尔仁川国际机场',
+    'GMP': '首尔金浦国际机场',
+    'BKK': '曼谷素万那普机场',
+    'DMK': '曼谷廊曼国际机场',
+    'CGK': '雅加达苏加诺-哈达国际机场',
+    'HLP': '雅加达哈利姆国际机场',
+    'KUL': '吉隆坡国际机场',
+    'SZB': '吉隆坡梳邦机场',
+    'DXB': '迪拜国际机场',
+    'DWC': '迪拜阿勒马克图姆国际机场',
+    'IST': '伊斯坦布尔机场',
+    'SAW': '伊斯坦布尔萨比哈·格克琴国际机场',
+    'LHR': '伦敦希思罗机场',
+    'LGW': '伦敦盖特威克机场',
+    'STN': '伦敦斯坦斯特德机场',
+    'LTN': '伦敦卢顿机场',
+    'LCY': '伦敦城市机场',
+    'CDG': '巴黎戴高乐机场',
+    'ORY': '巴黎奥利机场',
+    'FCO': '罗马菲乌米奇诺机场',
+    'CIA': '罗马钱皮诺机场',
+    'MXP': '米兰马尔彭萨机场',
+    'LIN': '米兰利纳特机场',
+    'BGY': '米兰贝加莫机场',
+    'SVO': '莫斯科谢列梅捷沃国际机场',
+    'DME': '莫斯科多莫杰多沃国际机场',
+    'VKO': '莫斯科伏努科沃国际机场',
+    'JFK': '纽约肯尼迪国际机场',
+    'LGA': '纽约拉瓜迪亚机场',
+    'EWR': '纽瓦克自由国际机场',
+    'IAD': '华盛顿杜勒斯国际机场',
+    'DCA': '华盛顿里根国家机场',
+    'ORD': '芝加哥奥黑尔国际机场',
+    'MDW': '芝加哥中途国际机场',
+    'IAH': '休斯顿乔治·布什洲际机场',
+    'HOU': '休斯顿霍比机场',
+    'GRU': '圣保罗瓜鲁柳斯国际机场',
+    'CGH': '圣保罗孔戈尼亚斯机场',
+    'YYZ': '多伦多皮尔逊国际机场',
+    'YTZ': '多伦多比利·毕晓普市机场',
+}
+
+_CJK_RE = re.compile(r'[一-鿿]')
+
+
+def _clean_city_name_cn(city_cn, airport_cn):
+    """中文城市名：表里少数 city_name 存的是英文（SINGAPORE、LUTON），
+    这时退回中文机场名；都没有中文就用首字母大写的英文"""
+    city_cn = (city_cn or '').strip()
+    if _CJK_RE.search(city_cn):
+        return city_cn
+    airport_cn = (airport_cn or '').strip()
+    if _CJK_RE.search(airport_cn):
+        return airport_cn
+    return city_cn.title() if city_cn.isupper() else (city_cn or airport_cn)
+
+
 def _clean_city_name_en(city_en):
     """机场表里的城市英文名多是全大写（JINAN、HOUSTON,TX），转成首字母大写并去掉州代码"""
     city_en = (city_en or '').strip()
@@ -96,28 +167,30 @@ def _clean_city_name_en(city_en):
 def city_language(iata_code: str):
     """三字码 → (中文名, 英文名)
 
-    中文保持原样用 airport_name_cn；英文用城市名（Jinan），
-    只有一城多机场（PVG/SHA、NRT/HND…）才用机场英文名区分。
+    中英文都用城市名（济南 / Jinan），
+    只有一城多机场（PVG/SHA、NRT/HND…）才用机场名区分（上海浦东国际机场）。
     """
     if not iata_code:
         return "未知机场", "Unknown Airport"
 
     iata_code = iata_code.strip().upper()
+    if iata_code in MULTI_AIRPORT_NAMES_EN:
+        return MULTI_AIRPORT_NAMES_CN[iata_code], MULTI_AIRPORT_NAMES_EN[iata_code]
+
     try:
         airport = AirportData.query.with_entities(
-            AirportData.airport_name_cn, AirportData.airport_name_en, AirportData.city_name_en
+            AirportData.city_name, AirportData.airport_name_cn,
+            AirportData.city_name_en, AirportData.airport_name_en
         ).filter_by(airport_IATA=iata_code).first()
 
         if not airport:
             print(f"No airport data found for IATA code: {iata_code}")
-            return "未知机场", MULTI_AIRPORT_NAMES_EN.get(iata_code, "Unknown Airport")
+            return "未知机场", "Unknown Airport"
 
-        name_cn, airport_en, city_en = airport
-        if iata_code in MULTI_AIRPORT_NAMES_EN:
-            name_en = MULTI_AIRPORT_NAMES_EN[iata_code]
-        else:
-            # 没有城市英文名时退回机场英文名
-            name_en = _clean_city_name_en(city_en) or airport_en
+        city_cn, airport_cn, city_en, airport_en = airport
+        name_cn = _clean_city_name_cn(city_cn, airport_cn) or "未知机场"
+        # 没有城市英文名时退回机场英文名
+        name_en = _clean_city_name_en(city_en) or airport_en
         return name_cn, name_en
     except Exception as e:
         import traceback
