@@ -19,124 +19,119 @@ def init_cache(app):
         'CACHE_DEFAULT_TIMEOUT': 300
     })
 
-# 一城多机场：行程只写城市名分不清是哪个机场，这些三字码输出机场名（中文见 MULTI_AIRPORT_NAMES_CN）。
+# 一城多机场的英文写法「City (Airport)」（中文见 MULTI_AIRPORT_NAMES_CN）；其余机场的简称从机场表推。
 # 不按机场表里同城市计数来判断——表里混着城市代码(TYO/OSA)、军用机场(XSP 新加坡
 # Seletar、BWH 槟城空军基地)和外国同名城市(加拿大 Sydney)，算出来新加坡也成了多机场。
 MULTI_AIRPORT_NAMES_EN = {
-    # 中国
-    'PEK': 'Beijing Capital International Airport',
-    'PKX': 'Beijing Daxing International Airport',
-    'PVG': 'Shanghai Pudong International Airport',
-    'SHA': 'Shanghai Hongqiao International Airport',
-    'CTU': 'Chengdu Shuangliu International Airport',
-    'TFU': 'Chengdu Tianfu International Airport',
-    'TPE': 'Taiwan Taoyuan International Airport',
-    'TSA': 'Taipei Songshan Airport',
-    # 日韩
-    'NRT': 'Tokyo Narita International Airport',
-    'HND': 'Tokyo Haneda Airport',
-    'KIX': 'Osaka Kansai International Airport',
-    'ITM': 'Osaka Itami Airport',
-    'ICN': 'Seoul Incheon International Airport',
-    'GMP': 'Seoul Gimpo International Airport',
-    # 东南亚
-    'BKK': 'Bangkok Suvarnabhumi Airport',
-    'DMK': 'Bangkok Don Mueang International Airport',
-    'CGK': 'Jakarta Soekarno-Hatta International Airport',
-    'HLP': 'Jakarta Halim Perdanakusuma International Airport',
-    'KUL': 'Kuala Lumpur International Airport',
-    'SZB': 'Kuala Lumpur Subang Airport',
-    # 中东/欧洲
-    'DXB': 'Dubai International Airport',
-    'DWC': 'Dubai Al Maktoum International Airport',
-    'IST': 'Istanbul Airport',
-    'SAW': 'Istanbul Sabiha Gokcen International Airport',
-    'LHR': 'London Heathrow Airport',
-    'LGW': 'London Gatwick Airport',
-    'STN': 'London Stansted Airport',
-    'LTN': 'London Luton Airport',
-    'LCY': 'London City Airport',
-    'CDG': 'Paris Charles de Gaulle Airport',
-    'ORY': 'Paris Orly Airport',
-    'FCO': 'Rome Fiumicino Airport',
-    'CIA': 'Rome Ciampino Airport',
-    'MXP': 'Milan Malpensa Airport',
-    'LIN': 'Milan Linate Airport',
-    'BGY': 'Milan Bergamo Airport',
-    'SVO': 'Moscow Sheremetyevo International Airport',
-    'DME': 'Moscow Domodedovo International Airport',
-    'VKO': 'Moscow Vnukovo International Airport',
-    # 美洲
-    'JFK': 'New York John F. Kennedy International Airport',
-    'LGA': 'New York LaGuardia Airport',
-    'EWR': 'Newark Liberty International Airport',
-    'IAD': 'Washington Dulles International Airport',
-    'DCA': 'Washington Reagan National Airport',
-    'ORD': "Chicago O'Hare International Airport",
-    'MDW': 'Chicago Midway International Airport',
-    'IAH': 'Houston George Bush Intercontinental Airport',
-    'HOU': 'Houston Hobby Airport',
-    'GRU': 'Sao Paulo Guarulhos International Airport',
-    'CGH': 'Sao Paulo Congonhas Airport',
-    'YYZ': 'Toronto Pearson International Airport',
-    'YTZ': 'Toronto Billy Bishop City Airport',
+    'PEK': 'Beijing (Capital)',
+    'PKX': 'Beijing (Daxing)',
+    'PVG': 'Shanghai (Pudong)',
+    'SHA': 'Shanghai (Hongqiao)',
+    'CTU': 'Chengdu (Shuangliu)',
+    'TFU': 'Chengdu (Tianfu)',
+    'TPE': 'Taipei (Taoyuan)',
+    'TSA': 'Taipei (Songshan)',
+    'NRT': 'Tokyo (Narita)',
+    'HND': 'Tokyo (Haneda)',
+    'KIX': 'Osaka (Kansai)',
+    'ITM': 'Osaka (Itami)',
+    'ICN': 'Seoul (Incheon)',
+    'GMP': 'Seoul (Gimpo)',
+    'BKK': 'Bangkok (Suvarnabhumi)',
+    'DMK': 'Bangkok (Don Mueang)',
+    'CGK': 'Jakarta (Soekarno-Hatta)',
+    'HLP': 'Jakarta (Halim)',
+    'KUL': 'Kuala Lumpur (KLIA)',
+    'SZB': 'Kuala Lumpur (Subang)',
+    'DXB': 'Dubai (International)',
+    'DWC': 'Dubai (Al Maktoum)',
+    'IST': 'Istanbul (New Airport)',
+    'SAW': 'Istanbul (Sabiha Gokcen)',
+    'LHR': 'London (Heathrow)',
+    'LGW': 'London (Gatwick)',
+    'STN': 'London (Stansted)',
+    'LTN': 'London (Luton)',
+    'LCY': 'London (City)',
+    'CDG': 'Paris (Charles de Gaulle)',
+    'ORY': 'Paris (Orly)',
+    'FCO': 'Rome (Fiumicino)',
+    'CIA': 'Rome (Ciampino)',
+    'MXP': 'Milan (Malpensa)',
+    'LIN': 'Milan (Linate)',
+    'BGY': 'Milan (Bergamo)',
+    'SVO': 'Moscow (Sheremetyevo)',
+    'DME': 'Moscow (Domodedovo)',
+    'VKO': 'Moscow (Vnukovo)',
+    'JFK': 'New York (JFK)',
+    'LGA': 'New York (LaGuardia)',
+    'EWR': 'New York (Newark)',
+    'IAD': 'Washington (Dulles)',
+    'DCA': 'Washington (Reagan National)',
+    'ORD': "Chicago (O'Hare)",
+    'MDW': 'Chicago (Midway)',
+    'IAH': 'Houston (Intercontinental)',
+    'HOU': 'Houston (Hobby)',
+    'GRU': 'Sao Paulo (Guarulhos)',
+    'CGH': 'Sao Paulo (Congonhas)',
+    'YYZ': 'Toronto (Pearson)',
+    'YTZ': 'Toronto (Billy Bishop)',
 }
 
 
-# 同一批一城多机场的中文名（中文行程用）；键必须和 MULTI_AIRPORT_NAMES_EN 一致
+# 同一批一城多机场的中文写法「城市（机场简称）」；键必须和 MULTI_AIRPORT_NAMES_EN 一致
 MULTI_AIRPORT_NAMES_CN = {
-    'PEK': '北京首都国际机场',
-    'PKX': '北京大兴国际机场',
-    'PVG': '上海浦东国际机场',
-    'SHA': '上海虹桥国际机场',
-    'CTU': '成都双流国际机场',
-    'TFU': '成都天府国际机场',
-    'TPE': '台北桃园国际机场',
-    'TSA': '台北松山机场',
-    'NRT': '东京成田国际机场',
-    'HND': '东京羽田机场',
-    'KIX': '大阪关西国际机场',
-    'ITM': '大阪伊丹机场',
-    'ICN': '首尔仁川国际机场',
-    'GMP': '首尔金浦国际机场',
-    'BKK': '曼谷素万那普机场',
-    'DMK': '曼谷廊曼国际机场',
-    'CGK': '雅加达苏加诺-哈达国际机场',
-    'HLP': '雅加达哈利姆国际机场',
-    'KUL': '吉隆坡国际机场',
-    'SZB': '吉隆坡梳邦机场',
-    'DXB': '迪拜国际机场',
-    'DWC': '迪拜阿勒马克图姆国际机场',
-    'IST': '伊斯坦布尔机场',
-    'SAW': '伊斯坦布尔萨比哈·格克琴国际机场',
-    'LHR': '伦敦希思罗机场',
-    'LGW': '伦敦盖特威克机场',
-    'STN': '伦敦斯坦斯特德机场',
-    'LTN': '伦敦卢顿机场',
-    'LCY': '伦敦城市机场',
-    'CDG': '巴黎戴高乐机场',
-    'ORY': '巴黎奥利机场',
-    'FCO': '罗马菲乌米奇诺机场',
-    'CIA': '罗马钱皮诺机场',
-    'MXP': '米兰马尔彭萨机场',
-    'LIN': '米兰利纳特机场',
-    'BGY': '米兰贝加莫机场',
-    'SVO': '莫斯科谢列梅捷沃国际机场',
-    'DME': '莫斯科多莫杰多沃国际机场',
-    'VKO': '莫斯科伏努科沃国际机场',
-    'JFK': '纽约肯尼迪国际机场',
-    'LGA': '纽约拉瓜迪亚机场',
-    'EWR': '纽瓦克自由国际机场',
-    'IAD': '华盛顿杜勒斯国际机场',
-    'DCA': '华盛顿里根国家机场',
-    'ORD': '芝加哥奥黑尔国际机场',
-    'MDW': '芝加哥中途国际机场',
-    'IAH': '休斯顿乔治·布什洲际机场',
-    'HOU': '休斯顿霍比机场',
-    'GRU': '圣保罗瓜鲁柳斯国际机场',
-    'CGH': '圣保罗孔戈尼亚斯机场',
-    'YYZ': '多伦多皮尔逊国际机场',
-    'YTZ': '多伦多比利·毕晓普市机场',
+    'PEK': '北京（首都）',
+    'PKX': '北京（大兴）',
+    'PVG': '上海（浦东）',
+    'SHA': '上海（虹桥）',
+    'CTU': '成都（双流）',
+    'TFU': '成都（天府）',
+    'TPE': '台北（桃园）',
+    'TSA': '台北（松山）',
+    'NRT': '东京（成田）',
+    'HND': '东京（羽田）',
+    'KIX': '大阪（关西）',
+    'ITM': '大阪（伊丹）',
+    'ICN': '首尔（仁川）',
+    'GMP': '首尔（金浦）',
+    'BKK': '曼谷（素万那普）',
+    'DMK': '曼谷（廊曼）',
+    'CGK': '雅加达（苏加诺-哈达）',
+    'HLP': '雅加达（哈利姆）',
+    'KUL': '吉隆坡（国际机场）',
+    'SZB': '吉隆坡（梳邦）',
+    'DXB': '迪拜（国际机场）',
+    'DWC': '迪拜（阿勒马克图姆）',
+    'IST': '伊斯坦布尔（新机场）',
+    'SAW': '伊斯坦布尔（萨比哈·格克琴）',
+    'LHR': '伦敦（希思罗）',
+    'LGW': '伦敦（盖特威克）',
+    'STN': '伦敦（斯坦斯特德）',
+    'LTN': '伦敦（卢顿）',
+    'LCY': '伦敦（城市）',
+    'CDG': '巴黎（戴高乐）',
+    'ORY': '巴黎（奥利）',
+    'FCO': '罗马（菲乌米奇诺）',
+    'CIA': '罗马（钱皮诺）',
+    'MXP': '米兰（马尔彭萨）',
+    'LIN': '米兰（利纳特）',
+    'BGY': '米兰（贝加莫）',
+    'SVO': '莫斯科（谢列梅捷沃）',
+    'DME': '莫斯科（多莫杰多沃）',
+    'VKO': '莫斯科（伏努科沃）',
+    'JFK': '纽约（肯尼迪）',
+    'LGA': '纽约（拉瓜迪亚）',
+    'EWR': '纽约（纽瓦克）',
+    'IAD': '华盛顿（杜勒斯）',
+    'DCA': '华盛顿（里根）',
+    'ORD': '芝加哥（奥黑尔）',
+    'MDW': '芝加哥（中途）',
+    'IAH': '休斯顿（乔治·布什）',
+    'HOU': '休斯顿（霍比）',
+    'GRU': '圣保罗（瓜鲁柳斯）',
+    'CGH': '圣保罗（孔戈尼亚斯）',
+    'YYZ': '多伦多（皮尔逊）',
+    'YTZ': '多伦多（比利·毕晓普）',
 }
 
 _CJK_RE = re.compile(r'[一-鿿]')
@@ -154,6 +149,41 @@ def _clean_city_name_cn(city_cn, airport_cn):
     return city_cn.title() if city_cn.isupper() else (city_cn or airport_cn)
 
 
+_AIRPORT_SUFFIXES_CN = ('国际机场', '机场')
+
+
+def _airport_short_cn(city_cn, airport_cn):
+    """从中文机场名提取简称：新加坡（樟宜机场）→ 樟宜，上海(浦东) → 浦东，
+    济南遥墙国际机场 → 遥墙；剩下为空或就是城市名时返回空串（只显示城市）"""
+    name = (airport_cn or '').strip()
+    if not _CJK_RE.search(name):
+        return ''
+    bracket = re.search(r'[（(]([^）)]*)[）)]', name)
+    if bracket:
+        name = bracket.group(1).strip()
+    elif city_cn and name.startswith(city_cn):
+        name = name[len(city_cn):]
+    for suffix in _AIRPORT_SUFFIXES_CN:
+        if name.endswith(suffix):
+            name = name[:-len(suffix)]
+            break
+    name = name.strip(' -·')
+    # 只剩一个字（胡志明市 → 市）不算机场简称
+    if len(name) < 2 or name == city_cn:
+        return ''
+    return name
+
+
+def _city_with_airport_cn(city_cn, airport_cn):
+    """中文行程端点：城市（机场简称），如 新加坡（樟宜）、济南（遥墙）"""
+    city = _clean_city_name_cn(city_cn, airport_cn)
+    if city == (airport_cn or '').strip():
+        # 城市名本身就是退回来的机场名，不再重复括号
+        return city
+    short = _airport_short_cn(city, airport_cn)
+    return f'{city}（{short}）' if short else city
+
+
 def _clean_city_name_en(city_en):
     """机场表里的城市英文名多是全大写（JINAN、HOUSTON,TX），转成首字母大写并去掉州代码"""
     city_en = (city_en or '').strip()
@@ -164,11 +194,50 @@ def _clean_city_name_en(city_en):
     return city_en
 
 
+# 机场英文名里的后缀，提取简称时去掉（先长后短）
+_AIRPORT_SUFFIXES_EN = ('international airport', 'intl airport', 'airport', 'intl', 'international')
+
+
+def _airport_short_en(city_en, airport_en):
+    """从英文机场名提取简称：Singapore Changi Airport → Changi，
+    BANGKOK(Suvarnabhumi) → Suvarnabhumi；剩下为空、就是城市名、
+    或是全大写无空格的占位串（ATLANTICCITYINTL）时返回空串"""
+    name = (airport_en or '').strip()
+    if not name or (name.isupper() and ' ' not in name):
+        return ''
+    bracket = re.search(r'\(([^)]*)\)', name)
+    if bracket:
+        name = bracket.group(1)
+    elif city_en and name.lower().startswith(city_en.lower() + ' '):
+        name = name[len(city_en):]
+    name = name.strip(' -/')
+    for suffix in _AIRPORT_SUFFIXES_EN:
+        if name.lower().endswith(suffix):
+            name = name[:-len(suffix)].strip(' -/')
+            break
+    # 前置的 Airport（Amsterdam Airport Schiphol → Schiphol）
+    if name.lower().startswith('airport '):
+        name = name[len('airport '):].strip()
+    if len(name) < 2 or name.lower() == (city_en or '').lower():
+        return ''
+    return name.title() if name.isupper() else name
+
+
+def _city_with_airport_en(city_en, airport_en):
+    """英文行程端点：City (Airport)，如 Singapore (Changi)、Jinan (Yaoqiang)"""
+    city = _clean_city_name_en(city_en)
+    if not city:
+        return airport_en
+    short = _airport_short_en(city, airport_en)
+    return f'{city} ({short})' if short else city
+
+
 def city_language(iata_code: str):
     """三字码 → (中文名, 英文名)
 
-    中英文都用城市名（济南 / Jinan），
-    只有一城多机场（PVG/SHA、NRT/HND…）才用机场名区分（上海浦东国际机场）。
+    中文：城市（机场简称），如 新加坡（樟宜）、上海（浦东）；
+    英文：City (Airport)，如 Singapore (Changi)、Shanghai (Pudong)。
+    一城多机场按清单写，其余从机场表的机场名提取简称。
     """
     if not iata_code:
         return "未知机场", "Unknown Airport"
@@ -188,9 +257,9 @@ def city_language(iata_code: str):
             return "未知机场", "Unknown Airport"
 
         city_cn, airport_cn, city_en, airport_en = airport
-        name_cn = _clean_city_name_cn(city_cn, airport_cn) or "未知机场"
+        name_cn = _city_with_airport_cn(city_cn, airport_cn) or "未知机场"
         # 没有城市英文名时退回机场英文名
-        name_en = _clean_city_name_en(city_en) or airport_en
+        name_en = _city_with_airport_en(city_en, airport_en)
         return name_cn, name_en
     except Exception as e:
         import traceback
