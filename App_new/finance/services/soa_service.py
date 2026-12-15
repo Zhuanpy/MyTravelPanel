@@ -131,7 +131,7 @@ class SOAService:
 
     def _query_invoice_rows(self, search=None, month=None, company=None, group=None,
                              balance_positive=False, profit_loss=None,
-                             start_date=None, end_date=None):
+                             start_date=None, end_date=None, contact=None):
         """查询符合条件的发票行（每张 confirmed 发票一行）。
 
         - 日期过滤作用于 invoice_date
@@ -159,6 +159,10 @@ class SOAService:
             q = q.join(CustomerCompany).filter(CustomerCompany.company_name == company)
         elif group:
             q = q.join(CustomerCompany).filter(CustomerCompany.group_name == group)
+
+        # 联系人筛选：精确匹配项目头上的 contact 字段
+        if contact:
+            q = q.filter(ProjectHeader.contact == contact)
 
         # 日期过滤：作用于发票日期（invoice_date）
         range_start, range_end = self._resolve_date_range(month=month, start_date=start_date, end_date=end_date)
@@ -361,7 +365,7 @@ class SOAService:
         )
         return rows
 
-    def get_soa_list(self, page=1, per_page=20, search=None, month=None, company=None, group=None, balance_positive=False, profit_loss=None, start_date=None, end_date=None, sort_by=None, sort_dir='asc'):
+    def get_soa_list(self, page=1, per_page=20, search=None, month=None, company=None, group=None, balance_positive=False, profit_loss=None, start_date=None, end_date=None, sort_by=None, sort_dir='asc', contact=None):
         """获取可生成SOA的发票列表（每张 confirmed 发票一行）
 
         sort_by: 'invoice_number' / 'hid'，为空则保持原有默认排序
@@ -371,7 +375,7 @@ class SOAService:
             rows = self._query_invoice_rows(
                 search=search, month=month, company=company, group=group,
                 balance_positive=balance_positive, profit_loss=profit_loss,
-                start_date=start_date, end_date=end_date
+                start_date=start_date, end_date=end_date, contact=contact
             )
 
             # 分页在内存里做，排序也放在切片之前，保证是"全量排序后再翻页"
@@ -435,6 +439,33 @@ class SOAService:
                 'message': f'获取公司列表失败: {str(e)}'
             }
 
+    def get_contact_list(self, group=None, company=None):
+        """获取联系人列表（仅含有 confirmed 发票的项目），随集团/公司收窄"""
+        try:
+            query = db.session.query(ProjectHeader.contact).join(
+                ProjectInvoice, ProjectInvoice.header_id == ProjectHeader.id
+            ).filter(
+                ProjectInvoice.status == 'confirmed',
+                ProjectHeader.contact.isnot(None),
+                ProjectHeader.contact != ''
+            )
+            if company:
+                query = query.join(CustomerCompany, ProjectHeader.company_id == CustomerCompany.id).filter(
+                    CustomerCompany.company_name == company)
+            elif group:
+                query = query.join(CustomerCompany, ProjectHeader.company_id == CustomerCompany.id).filter(
+                    CustomerCompany.group_name == group)
+
+            contacts = sorted({row[0].strip() for row in query.distinct().all() if row[0] and row[0].strip()},
+                              key=str.lower)
+            return {'success': True, 'contacts': contacts}
+
+        except Exception as e:
+            return {
+                'success': False,
+                'message': f'获取联系人列表失败: {str(e)}'
+            }
+
     def get_group_list(self):
         """获取所有集团/关联标签列表"""
         try:
@@ -459,7 +490,7 @@ class SOAService:
                 'message': f'获取集团列表失败: {str(e)}'
             }
 
-    def batch_download_soa(self, group=None, company=None, month=None, search=None, balance_positive=None, profit_loss=None, format='excel', start_date=None, end_date=None, sort_by=None, sort_dir='asc'):
+    def batch_download_soa(self, group=None, company=None, month=None, search=None, balance_positive=None, profit_loss=None, format='excel', start_date=None, end_date=None, sort_by=None, sort_dir='asc', contact=None):
         """批量下载SOA - 生成Excel表格（每张 confirmed 发票一行）"""
         try:
             import pandas as pd
@@ -467,7 +498,7 @@ class SOAService:
             invoice_rows = self._query_invoice_rows(
                 search=search, month=month, company=company, group=group,
                 balance_positive=bool(balance_positive), profit_loss=profit_loss,
-                start_date=start_date, end_date=end_date
+                start_date=start_date, end_date=end_date, contact=contact
             )
 
             if not invoice_rows:
@@ -651,13 +682,13 @@ class SOAService:
             traceback.print_exc()
             return None, f"生成Excel文件时出错: {str(e)}"
 
-    def batch_download_soa_pdf(self, group=None, company=None, month=None, search=None, balance_positive=None, profit_loss=None, start_date=None, end_date=None, sort_by=None, sort_dir='asc'):
+    def batch_download_soa_pdf(self, group=None, company=None, month=None, search=None, balance_positive=None, profit_loss=None, start_date=None, end_date=None, sort_by=None, sort_dir='asc', contact=None):
         """批量下载SOA - 生成PDF文件（每张 confirmed 发票一行）"""
         try:
             invoice_rows = self._query_invoice_rows(
                 search=search, month=month, company=company, group=group,
                 balance_positive=bool(balance_positive), profit_loss=profit_loss,
-                start_date=start_date, end_date=end_date
+                start_date=start_date, end_date=end_date, contact=contact
             )
 
             if not invoice_rows:
@@ -817,6 +848,8 @@ class SOAService:
                 filter_parts.append(f"Group: {group}")
             if company:
                 filter_parts.append(f"Company: {company}")
+            if contact:
+                filter_parts.append(f"Contact: {contact}")
             # 日期区间优先于 month
             if start_date or end_date:
                 filter_parts.append(f"Inv.Date: {start_date or '...'} ~ {end_date or '...'}")

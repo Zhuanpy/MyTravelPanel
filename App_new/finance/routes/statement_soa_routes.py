@@ -37,6 +37,7 @@ def soa_data():
         start_date = request.args.get('start_date', '')
         end_date = request.args.get('end_date', '')
         company = request.args.get('company', '')
+        contact = request.args.get('contact', '')
         group = request.args.get('group', '')
         balance_positive = request.args.get('balance_positive', 'false').lower() == 'true'
         profit_loss = request.args.get('profit_loss', '')  # profit, loss, even
@@ -45,7 +46,7 @@ def soa_data():
         sort_dir = request.args.get('sort_dir', 'asc')
 
         soa_service = SOAService()
-        result = soa_service.get_soa_list(page=page, per_page=per_page, search=search, month=month, company=company, group=group, balance_positive=balance_positive, profit_loss=profit_loss, start_date=start_date, end_date=end_date, sort_by=sort_by, sort_dir=sort_dir)
+        result = soa_service.get_soa_list(page=page, per_page=per_page, search=search, month=month, company=company, group=group, balance_positive=balance_positive, profit_loss=profit_loss, start_date=start_date, end_date=end_date, sort_by=sort_by, sort_dir=sort_dir, contact=contact)
 
         return jsonify(result)
 
@@ -62,6 +63,23 @@ def soa_companies():
         group = request.args.get('group', '')
         soa_service = SOAService()
         result = soa_service.get_company_list(group=group if group else None)
+
+        return jsonify(result)
+
+    except Exception as e:
+        return jsonify({'success': False, 'message': str(e)})
+
+
+@soa_blue.route('/soa_contacts')
+@login_required
+@staff_only
+def soa_contacts():
+    """获取联系人列表，随集团/公司筛选收窄"""
+    try:
+        group = request.args.get('group', '')
+        company = request.args.get('company', '')
+        soa_service = SOAService()
+        result = soa_service.get_contact_list(group=group or None, company=company or None)
 
         return jsonify(result)
 
@@ -92,6 +110,7 @@ def soa_batch_download():
     try:
         group = request.args.get('group', '')
         company = request.args.get('company', '')
+        contact = request.args.get('contact', '')
         month = request.args.get('month', '')
         start_date = request.args.get('start_date', '')
         end_date = request.args.get('end_date', '')
@@ -117,7 +136,8 @@ def soa_batch_download():
             profit_loss=profit_loss if profit_loss else None,
             format=format_type,
             sort_by=sort_by,
-            sort_dir=sort_dir
+            sort_dir=sort_dir,
+            contact=contact if contact else None
         )
         
         if error or excel_content is None:
@@ -166,6 +186,7 @@ def soa_batch_download_pdf():
     try:
         group = request.args.get('group', '')
         company = request.args.get('company', '')
+        contact = request.args.get('contact', '')
         month = request.args.get('month', '')
         start_date = request.args.get('start_date', '')
         end_date = request.args.get('end_date', '')
@@ -189,7 +210,8 @@ def soa_batch_download_pdf():
             balance_positive=balance_positive,
             profit_loss=profit_loss if profit_loss else None,
             sort_by=sort_by,
-            sort_dir=sort_dir
+            sort_dir=sort_dir,
+            contact=contact if contact else None
         )
 
         if error or pdf_content is None:

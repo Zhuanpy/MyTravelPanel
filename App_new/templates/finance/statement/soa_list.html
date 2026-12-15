@@ -157,6 +157,11 @@
                 </select>
             </div>
             <div class="col-auto">
+                <select class="form-control form-control-sm" id="contactFilter" style="width: 140px;">
+                    <option value="">所有联系人</option>
+                </select>
+            </div>
+            <div class="col-auto">
                 <input type="month" class="form-control form-control-sm" id="monthFilter" placeholder="选择月份" style="width: 140px;">
             </div>
             <div class="col-auto">
@@ -279,6 +284,7 @@ class SOAManager {
             end_date: '',
             group: '',
             company: '',
+            contact: '',
             balance_positive: false,
             profit_loss: '',
             sort_by: '',      // 空 = 后端默认排序（按发票日期倒序）
@@ -294,6 +300,7 @@ class SOAManager {
         this.endDateFilter = params.get('end_date') ?? this.defaults.end_date;
         this.groupFilter = params.get('group') ?? this.defaults.group;
         this.companyFilter = params.get('company') ?? this.defaults.company;
+        this.contactFilter = params.get('contact') ?? this.defaults.contact;
         this.balanceFilter = params.get('balance_positive') === 'true';
         this.profitLossFilter = params.get('profit_loss') ?? this.defaults.profit_loss;
         this.sortBy = params.get('sort_by') ?? this.defaults.sort_by;
@@ -309,7 +316,9 @@ class SOAManager {
         await Promise.all([
             this.populateGroupFilter(),
             // 初始公司列表按当前集团筛选，避免默认拉所有公司
-            this.populateCompanyFilter(this.groupFilter)
+            this.populateCompanyFilter(this.groupFilter),
+            // 联系人列表随集团/公司收窄
+            this.populateContactFilter()
         ]);
         this.applyFiltersToUi();
         this.bindEvents();
@@ -333,6 +342,7 @@ class SOAManager {
         document.getElementById('endDateFilter').value = this.endDateFilter;
         document.getElementById('groupFilter').value = this.groupFilter;
         document.getElementById('companyFilter').value = this.companyFilter;
+        document.getElementById('contactFilter').value = this.contactFilter;
         document.getElementById('searchInput').value = this.searchTerm;
         document.getElementById('balanceFilter').checked = this.balanceFilter;
         document.getElementById('profitLossFilter').value = this.profitLossFilter;
@@ -386,6 +396,7 @@ class SOAManager {
         set('end_date', this.endDateFilter, this.defaults.end_date);
         set('group', this.groupFilter, this.defaults.group);
         set('company', this.companyFilter, this.defaults.company);
+        set('contact', this.contactFilter, this.defaults.contact);
         set('balance_positive', this.balanceFilter, this.defaults.balance_positive);
         set('profit_loss', this.profitLossFilter, this.defaults.profit_loss);
         set('sort_by', this.sortBy, this.defaults.sort_by);
@@ -403,8 +414,10 @@ class SOAManager {
         this.endDateFilter = params.get('end_date') ?? this.defaults.end_date;
         const newGroup = params.get('group') ?? this.defaults.group;
         const groupChanged = newGroup !== this.groupFilter;
+        const oldCompany = this.companyFilter;
         this.groupFilter = newGroup;
         this.companyFilter = params.get('company') ?? this.defaults.company;
+        this.contactFilter = params.get('contact') ?? this.defaults.contact;
         this.balanceFilter = params.get('balance_positive') === 'true';
         this.profitLossFilter = params.get('profit_loss') ?? this.defaults.profit_loss;
         this.sortBy = params.get('sort_by') ?? this.defaults.sort_by;
@@ -412,6 +425,9 @@ class SOAManager {
 
         if (groupChanged) {
             await this.populateCompanyFilter(this.groupFilter);
+        }
+        if (groupChanged || oldCompany !== this.companyFilter) {
+            await this.populateContactFilter();
         }
         this.applyFiltersToUi();
         this.loadData();
@@ -477,6 +493,33 @@ class SOAManager {
         }
     }
 
+    // 联系人下拉：按当前集团/公司收窄；选中值不在新列表里时仍保留（避免 URL 恢复时丢失）
+    async populateContactFilter() {
+        const contactFilter = document.getElementById('contactFilter');
+        const keepValue = this.contactFilter;
+        contactFilter.innerHTML = '<option value="">所有联系人</option>';
+
+        try {
+            const params = new URLSearchParams();
+            if (this.companyFilter) params.set('company', this.companyFilter);
+            else if (this.groupFilter) params.set('group', this.groupFilter);
+            const response = await fetch(`/statement/soa_contacts?${params}`);
+            const data = await response.json();
+
+            const contacts = (data.success !== false && data.contacts) ? data.contacts.slice() : [];
+            if (keepValue && !contacts.includes(keepValue)) contacts.unshift(keepValue);
+            contacts.forEach(name => {
+                const option = document.createElement('option');
+                option.value = name;
+                option.textContent = name;
+                contactFilter.appendChild(option);
+            });
+            contactFilter.value = keepValue;
+        } catch (error) {
+            console.error('获取联系人列表失败:', error);
+        }
+    }
+
     // 把所有 UI 控件的当前值同步到 this.* 状态（一处定义，避免多个事件处理器各自漏读）
     pullFiltersFromUi() {
         this.searchTerm = document.getElementById('searchInput').value;
@@ -485,6 +528,7 @@ class SOAManager {
         this.endDateFilter = document.getElementById('endDateFilter').value;
         this.groupFilter = document.getElementById('groupFilter').value;
         this.companyFilter = document.getElementById('companyFilter').value;
+        this.contactFilter = document.getElementById('contactFilter').value;
         this.balanceFilter = document.getElementById('balanceFilter').checked;
         this.profitLossFilter = document.getElementById('profitLossFilter').value;
     }
@@ -550,8 +594,12 @@ class SOAManager {
                 this.balanceFilter = document.getElementById('balanceFilter').checked;
                 this.currentPage = 1;
 
-                // 重新加载公司列表（按集团筛选）
-                await this.populateCompanyFilter(this.groupFilter);
+                // 重新加载公司列表（按集团筛选），联系人随之清空并重载
+                this.contactFilter = '';
+                await Promise.all([
+                    this.populateCompanyFilter(this.groupFilter),
+                    this.populateContactFilter()
+                ]);
 
                 this.loadData();
             });
@@ -560,9 +608,22 @@ class SOAManager {
         // 公司过滤变化
         const companyFilter = document.getElementById('companyFilter');
         if (companyFilter) {
-            companyFilter.addEventListener('change', () => {
+            companyFilter.addEventListener('change', async () => {
                 this.companyFilter = document.getElementById('companyFilter').value;
                 this.balanceFilter = document.getElementById('balanceFilter').checked;
+                this.currentPage = 1;
+                // 换公司后联系人清空，按新公司重载
+                this.contactFilter = '';
+                await this.populateContactFilter();
+                this.loadData();
+            });
+        }
+
+        // 联系人过滤变化
+        const contactFilter = document.getElementById('contactFilter');
+        if (contactFilter) {
+            contactFilter.addEventListener('change', () => {
+                this.contactFilter = contactFilter.value;
                 this.currentPage = 1;
                 this.loadData();
             });
@@ -629,12 +690,15 @@ class SOAManager {
         this.endDateFilter = this.defaults.end_date;
         this.groupFilter = this.defaults.group;
         this.companyFilter = this.defaults.company;
+        this.contactFilter = this.defaults.contact;
         this.balanceFilter = this.defaults.balance_positive;
         this.profitLossFilter = this.defaults.profit_loss;
         this.sortBy = this.defaults.sort_by;
         this.sortDir = this.defaults.sort_dir;
         this.currentPage = this.defaults.page;
 
+        // 集团/公司已清空，联系人列表恢复为全量
+        this.populateContactFilter();
         this.applyFiltersToUi();
 
         // 重新加载数据
@@ -655,6 +719,7 @@ class SOAManager {
                 end_date: this.endDateFilter,
                 group: this.groupFilter,
                 company: this.companyFilter,
+                contact: this.contactFilter,
                 balance_positive: this.balanceFilter,
                 profit_loss: this.profitLossFilter,
                 sort_by: this.sortBy,
@@ -779,6 +844,7 @@ class SOAManager {
                 const params = new URLSearchParams({
                     group: this.groupFilter,
                     company: this.companyFilter,
+                    contact: this.contactFilter,
                     month: this.monthFilter,
                     start_date: this.startDateFilter,
                     end_date: this.endDateFilter,
@@ -835,6 +901,7 @@ class SOAManager {
                 const params = new URLSearchParams({
                     group: this.groupFilter,
                     company: this.companyFilter,
+                    contact: this.contactFilter,
                     month: this.monthFilter,
                     start_date: this.startDateFilter,
                     end_date: this.endDateFilter,
