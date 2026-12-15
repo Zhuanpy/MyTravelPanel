@@ -39,6 +39,8 @@ MULTI_AIRPORT_NAMES_EN = {
     'GMP': 'Seoul (Gimpo)',
     'BKK': 'Bangkok (Suvarnabhumi)',
     'DMK': 'Bangkok (Don Mueang)',
+    # 不是一城多机场，但表里机场名太长（Denpasar I Gusti Ngurah Rai），固定写法
+    'DPS': 'Bali (Denpasar)',
     'CGK': 'Jakarta (Soekarno-Hatta)',
     'HLP': 'Jakarta (Halim)',
     'KUL': 'Kuala Lumpur (KLIA)',
@@ -96,6 +98,7 @@ MULTI_AIRPORT_NAMES_CN = {
     'GMP': '首尔（金浦）',
     'BKK': '曼谷（素万那普）',
     'DMK': '曼谷（廊曼）',
+    'DPS': '巴厘岛（登巴萨）',
     'CGK': '雅加达（苏加诺-哈达）',
     'HLP': '雅加达（哈利姆）',
     'KUL': '吉隆坡（国际机场）',
