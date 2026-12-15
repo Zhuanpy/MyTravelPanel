@@ -8,6 +8,7 @@ from .receipt import ProjectReceipt
 from .invoice import ProjectInvoice
 from .eo import ProjectEO
 from .refund import ProjectRefund, ProjectRefundItem
+from .ref_change_log import ProjectRefChangeLog
 
 __all__ = [
     'CustomerCompany',
@@ -19,5 +20,6 @@ __all__ = [
     'ProjectInvoice',
     'ProjectEO',
     'ProjectRefund',
-    'ProjectRefundItem'
+    'ProjectRefundItem',
+    'ProjectRefChangeLog'
 ]

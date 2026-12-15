@@ -15,6 +15,7 @@ from App_new.business.flight.models.models import AirportData
 from App_new.exts import csrf, db
 from App_new.business.projects.models.project import CustomerCompany
 from App_new.business.projects.models.frequent_traveler import FrequentTraveler
+from App_new.business.projects.models.ref_change_log import ProjectRefChangeLog
 from App_new.business.visa.models.Visamodels import VisaCountries, VisaProject
 from App_new.shared.models.business_types import BusinessType
 from App_new.business.projects.forms.ref_forms import ProjectRefForm
@@ -337,8 +338,120 @@ def _find_duplicate_flight_ref(ref, header_id):
     return query.order_by(ProjectRef.id).first()
 
 
-def _persist_flight_ref(src):
+_SEG_FIELD_LABELS = [
+    ('flight_number', '航班号'),
+    ('departure_airport', '出发机场'),
+    ('arrival_airport', '到达机场'),
+    ('departure_time', '起飞时间'),
+    ('arrival_time', '到达时间'),
+    ('departure_terminal', '出发航站楼'),
+    ('arrival_terminal', '到达航站楼'),
+    ('cabin_code', '舱位'),
+    ('airline_name', '航司'),
+]
+_PAX_FIELD_LABELS = [('pnr', 'PNR'), ('ticket_number', '票号'), ('baggage', '行李'), ('passport_number', '护照')]
+_CELL_FIELD_LABELS = [('pnr', 'PNR'), ('ticket_number', '票号'), ('seat', '座位'), ('baggage', '行李')]
+
+
+def _itinerary_snapshot(ref):
+    """REF 行程相关信息快照（航段 + 乘客票务），用于仅改行程的前后对比与留档"""
+    segments = ProjectFlightSegment.query.filter_by(ref_id=ref.id).order_by(ProjectFlightSegment.id).all()
+    passengers = ProjectFlightPassenger.query.filter_by(ref_id=ref.id).order_by(ProjectFlightPassenger.id).all()
+    seg_index = {seg.id: idx for idx, seg in enumerate(segments)}
+
+    def _fmt_dt(dt):
+        return dt.strftime('%Y-%m-%d %H:%M') if dt else ''
+
+    seg_rows = [{
+        'flight_number': seg.flight_number or '',
+        'departure_airport': seg.departure_airport or '',
+        'arrival_airport': seg.arrival_airport or '',
+        'departure_time': _fmt_dt(seg.departure_time),
+        'arrival_time': _fmt_dt(seg.arrival_time),
+        'departure_terminal': seg.departure_terminal or '',
+        'arrival_terminal': seg.arrival_terminal or '',
+        'cabin_code': seg.cabin_code or '',
+        'airline_name': seg.airline_name or '',
+    } for seg in segments]
+
+    pax_rows = []
+    for pax in passengers:
+        cells = [{} for _ in segments]
+        for cell in ProjectFlightPassengerSegment.query.filter_by(passenger_id=pax.id).all():
+            idx = seg_index.get(cell.segment_id)
+            if idx is not None:
+                cells[idx] = {k: (getattr(cell, k) or '') for k, _ in _CELL_FIELD_LABELS}
+        row = {'name': pax.name or ''}
+        row.update({k: (getattr(pax, k) or '') for k, _ in _PAX_FIELD_LABELS})
+        row['cells'] = cells
+        pax_rows.append(row)
+
+    return {'segments': seg_rows, 'passengers': pax_rows}
+
+
+def _itinerary_diff(before, after):
+    """两份快照逐项对比，返回人看得懂的变更行：「航段1 起飞时间: A → B」"""
+    lines = []
+
+    def _show(v):
+        return v if v else '(空)'
+
+    def _seg_label(seg):
+        return '%s %s-%s %s' % (seg.get('flight_number', ''), seg.get('departure_airport', ''),
+                                seg.get('arrival_airport', ''), seg.get('departure_time', ''))
+
+    old_segs, new_segs = before.get('segments', []), after.get('segments', [])
+    for idx in range(max(len(old_segs), len(new_segs))):
+        if idx >= len(new_segs):
+            lines.append('删除航段%d: %s' % (idx + 1, _seg_label(old_segs[idx])))
+        elif idx >= len(old_segs):
+            lines.append('新增航段%d: %s' % (idx + 1, _seg_label(new_segs[idx])))
+        else:
+            for key, label in _SEG_FIELD_LABELS:
+                old_v, new_v = old_segs[idx].get(key, ''), new_segs[idx].get(key, '')
+                if old_v != new_v:
+                    lines.append('航段%d %s: %s → %s' % (idx + 1, label, _show(old_v), _show(new_v)))
+
+    old_pax, new_pax = before.get('passengers', []), after.get('passengers', [])
+    for p_old, p_new in zip(old_pax, new_pax):
+        name = p_new.get('name') or p_old.get('name') or '?'
+        for key, label in _PAX_FIELD_LABELS:
+            if p_old.get(key, '') != p_new.get(key, ''):
+                lines.append('乘客 %s %s: %s → %s' % (name, label, _show(p_old.get(key)), _show(p_new.get(key))))
+        old_cells, new_cells = p_old.get('cells', []), p_new.get('cells', [])
+        # 只比两边都存在的航段；增删航段已在上面整段记录
+        for idx in range(min(len(old_cells), len(new_cells))):
+            for key, label in _CELL_FIELD_LABELS:
+                old_v, new_v = old_cells[idx].get(key, ''), new_cells[idx].get(key, '')
+                if old_v != new_v:
+                    lines.append('乘客 %s 航段%d %s: %s → %s' % (name, idx + 1, label, _show(old_v), _show(new_v)))
+        for idx in range(len(old_cells), len(new_cells)):
+            filled = ['%s %s' % (label, new_cells[idx][key]) for key, label in _CELL_FIELD_LABELS
+                      if new_cells[idx].get(key)]
+            if filled:
+                lines.append('乘客 %s 航段%d(新): %s' % (name, idx + 1, ', '.join(filled)))
+    return lines
+
+
+def _operator_display_name(user):
+    """操作人显示名：profile 全名 → username"""
+    try:
+        profile = getattr(user, 'profile', None)
+        if profile and hasattr(profile, 'get_full_name'):
+            full = (profile.get_full_name() or '').strip()
+            if full:
+                return full
+    except Exception:
+        pass
+    return getattr(user, 'username', None) or ''
+
+
+def _persist_flight_ref(src, itinerary_only=False):
     """把机票REF数据（乘客+航段+描述+extra_info）落库，成功后 commit。
+
+    itinerary_only=True：「仅改行程」模式，供 EO 已付款的 REF 在航班变动后重出行程单。
+    只改航段与票务信息（PNR/票号/座位/行李/护照），乘客名单、价格、供应商、备注一律不动，
+    预付账款不调整；保存时写一条 ProjectRefChangeLog。
 
     src 需支持 .get(key[, default]) / .getlist(key)，因此 request.form（表单提交）
     与 werkzeug MultiDict（JSON API）均可直接传入，两条入口复用同一套解析/落库逻辑。
@@ -350,23 +463,31 @@ def _persist_flight_ref(src):
         header_id = src.get('header_id')
         ref_id = src.get('ref_id')
 
+        if itinerary_only and not ref_id:
+            raise FlightRefError('仅改行程模式只能用于已有的REF')
+
+        itinerary_before = None
         # 如果是编辑现有REF
         if ref_id:
             ref = ProjectRef.query.get_or_404(ref_id)
 
-            # 检查是否有已付款的EO
-            if ref.has_paid_eo():
-                raise FlightRefError('此REF的EO已付款，不能编辑')
+            if itinerary_only:
+                # 仅改行程：先拍变更前快照，钱相关字段一个都不碰
+                itinerary_before = _itinerary_snapshot(ref)
+            elif ref.has_paid_eo():
+                # 检查是否有已付款的EO
+                raise FlightRefError('此REF的EO已付款，不能编辑（如航班变动，请用「仅改行程」保存）')
 
             # 记录旧的成本价格（用于调整预付账款）
             old_cost = ref.cost_price
 
-            # 更新REF基本信息
-            ref.description = '机票订单'
-            ref.detailed_description = '机票订单'
-            ref.supplier_id = src.get('supplier_id') if src.get('supplier_id') and src.get(
-                'supplier_id') != '0' else None
-            ref.remarks = src.get('remarks')
+            if not itinerary_only:
+                # 更新REF基本信息
+                ref.description = '机票订单'
+                ref.detailed_description = '机票订单'
+                ref.supplier_id = src.get('supplier_id') if src.get('supplier_id') and src.get(
+                    'supplier_id') != '0' else None
+                ref.remarks = src.get('remarks')
             # 状态和支付状态字段已从表单中移除，保持现有值不变
         else:
             # 创建新的REF
@@ -433,61 +554,84 @@ def _persist_flight_ref(src):
                     cells_input.setdefault((pi, _s), {}).setdefault('seat', seat_val)
             _s += 1
 
-        # 删除现有乘客（连带其 乘客×航段 格子，格子有外键必须先删）
-        ProjectFlightPassengerSegment.query.filter_by(ref_id=ref.id).delete()
-        ProjectFlightPassenger.query.filter_by(ref_id=ref.id).delete()
+        new_passengers = {}  # 表单里的乘客序号 -> 乘客对象（用于后面挂格子）
+        if itinerary_only:
+            # 乘客名单与价格锁定：按 id 顺序与表单序号对齐（编辑页 ref.flight_passengers 同序），
+            # 只更新乘客级票务默认值与护照；格子全部按表单重建
+            existing_pax = ProjectFlightPassenger.query.filter_by(ref_id=ref.id).order_by(
+                ProjectFlightPassenger.id).all()
+            submitted = [n for n in passenger_names if (n or '').strip()]
+            if len(submitted) != len(existing_pax):
+                raise FlightRefError('仅改行程模式不能增删乘客（提交 %d 人，现有 %d 人）'
+                                     % (len(submitted), len(existing_pax)))
+            ProjectFlightPassengerSegment.query.filter_by(ref_id=ref.id).delete()
 
-        # 安全处理乘客信息 - 确保所有字段长度一致
-        max_passenger_len = max(len(passenger_names), len(passenger_types), len(selling_prices),
-                                len(cost_prices), len(ticket_numbers), len(pnrs), len(passport_numbers))
+            def _col(values, idx):
+                return ((values[idx] if idx < len(values) else '') or '').strip() or None
 
-        # 扩展较短的列
-        passenger_types.extend(['adult'] * (max_passenger_len - len(passenger_types)))
-        selling_prices.extend([''] * (max_passenger_len - len(selling_prices)))
-        cost_prices.extend([''] * (max_passenger_len - len(cost_prices)))
-        ticket_numbers.extend([''] * (max_passenger_len - len(ticket_numbers)))
-        pnrs.extend([''] * (max_passenger_len - len(pnrs)))
-        passport_numbers.extend([''] * (max_passenger_len - len(passport_numbers)))
+            for i, pax in enumerate(existing_pax):
+                pax.ticket_number = _col(ticket_numbers, i)
+                pax.pnr = _col(pnrs, i)
+                pax.baggage = _col(pax_baggages, i)
+                passport = _col(passport_numbers, i)
+                if passport:  # 护照只补/改，不因表单漏传而清空
+                    pax.passport_number = passport
+                new_passengers[i] = pax
+        else:
+            # 删除现有乘客（连带其 乘客×航段 格子，格子有外键必须先删）
+            ProjectFlightPassengerSegment.query.filter_by(ref_id=ref.id).delete()
+            ProjectFlightPassenger.query.filter_by(ref_id=ref.id).delete()
 
-        # 添加新乘客并计算总价
-        total_selling_price = 0
-        total_cost_price = 0
-        new_passengers = {}  # 表单里的乘客序号 -> 新建的乘客对象（用于后面挂格子）
+            # 安全处理乘客信息 - 确保所有字段长度一致
+            max_passenger_len = max(len(passenger_names), len(passenger_types), len(selling_prices),
+                                    len(cost_prices), len(ticket_numbers), len(pnrs), len(passport_numbers))
 
-        for i in range(len(passenger_names)):
-            if passenger_names[i]:  # 确保乘客姓名不为空
-                # 解析价格
-                selling_price = float(selling_prices[i]) if i < len(selling_prices) and selling_prices[i] else 0
-                cost_price = float(cost_prices[i]) if i < len(cost_prices) and cost_prices[i] else 0
+            # 扩展较短的列
+            passenger_types.extend(['adult'] * (max_passenger_len - len(passenger_types)))
+            selling_prices.extend([''] * (max_passenger_len - len(selling_prices)))
+            cost_prices.extend([''] * (max_passenger_len - len(cost_prices)))
+            ticket_numbers.extend([''] * (max_passenger_len - len(ticket_numbers)))
+            pnrs.extend([''] * (max_passenger_len - len(pnrs)))
+            passport_numbers.extend([''] * (max_passenger_len - len(passport_numbers)))
 
-                # 累加总价
-                total_selling_price += selling_price
-                total_cost_price += cost_price
+            # 添加新乘客并计算总价
+            total_selling_price = 0
+            total_cost_price = 0
 
-                # 护照号：表单没填时，若是常用旅客则从常用旅客库带出（护照在库中为准，前端只读）
-                passport_number = passport_numbers[i].strip() if i < len(passport_numbers) and passport_numbers[i] else ''
-                if not passport_number:
-                    traveler = FrequentTraveler.match_by_name(passenger_names[i])
-                    if traveler and traveler.passport_number:
-                        passport_number = traveler.passport_number.strip()
+            for i in range(len(passenger_names)):
+                if passenger_names[i]:  # 确保乘客姓名不为空
+                    # 解析价格
+                    selling_price = float(selling_prices[i]) if i < len(selling_prices) and selling_prices[i] else 0
+                    cost_price = float(cost_prices[i]) if i < len(cost_prices) and cost_prices[i] else 0
 
-                passenger = ProjectFlightPassenger(
-                    ref_id=ref.id,
-                    name=passenger_names[i],
-                    passenger_type=passenger_types[i] if i < len(passenger_types) else 'adult',
-                    selling_price=selling_price if selling_price > 0 else None,
-                    cost_price=cost_price if cost_price > 0 else None,
-                    ticket_number=ticket_numbers[i] if i < len(ticket_numbers) and ticket_numbers[i] else None,
-                    pnr=pnrs[i] if i < len(pnrs) and pnrs[i] else None,
-                    baggage=pax_baggages[i] if i < len(pax_baggages) and pax_baggages[i] else None,
-                    passport_number=passport_number or None
-                )
-                db.session.add(passenger)
-                new_passengers[i] = passenger
+                    # 累加总价
+                    total_selling_price += selling_price
+                    total_cost_price += cost_price
 
-        # 更新REF级别的总价
-        ref.selling_price = total_selling_price if total_selling_price > 0 else None
-        ref.cost_price = total_cost_price if total_cost_price > 0 else None
+                    # 护照号：表单没填时，若是常用旅客则从常用旅客库带出（护照在库中为准，前端只读）
+                    passport_number = passport_numbers[i].strip() if i < len(passport_numbers) and passport_numbers[i] else ''
+                    if not passport_number:
+                        traveler = FrequentTraveler.match_by_name(passenger_names[i])
+                        if traveler and traveler.passport_number:
+                            passport_number = traveler.passport_number.strip()
+
+                    passenger = ProjectFlightPassenger(
+                        ref_id=ref.id,
+                        name=passenger_names[i],
+                        passenger_type=passenger_types[i] if i < len(passenger_types) else 'adult',
+                        selling_price=selling_price if selling_price > 0 else None,
+                        cost_price=cost_price if cost_price > 0 else None,
+                        ticket_number=ticket_numbers[i] if i < len(ticket_numbers) and ticket_numbers[i] else None,
+                        pnr=pnrs[i] if i < len(pnrs) and pnrs[i] else None,
+                        baggage=pax_baggages[i] if i < len(pax_baggages) and pax_baggages[i] else None,
+                        passport_number=passport_number or None
+                    )
+                    db.session.add(passenger)
+                    new_passengers[i] = passenger
+
+            # 更新REF级别的总价
+            ref.selling_price = total_selling_price if total_selling_price > 0 else None
+            ref.cost_price = total_cost_price if total_cost_price > 0 else None
 
         # 保存航段信息
         flight_numbers = src.getlist('flight_number[]')
@@ -629,6 +773,9 @@ def _persist_flight_ref(src):
 
         new_segments = {}  # 表单里的航段序号 -> 新建的航段对象（用于后面挂格子）
 
+        if itinerary_only and not has_valid_segment_data:
+            raise FlightRefError('仅改行程模式至少要保留一个有出发日期的航段')
+
         # 只有当有有效航段数据时才更新航段，否则保留原有航段
         if has_valid_segment_data:
             # 生成并更新描述
@@ -729,16 +876,25 @@ def _persist_flight_ref(src):
                     infant_qty += 1
 
         # 同步到extra_info，便于发票统一打印
-        extra_info = {
-            'pax_names_display': ', '.join([name for name in passenger_names if name]),  # 乘客姓名列表
-            'departure_date': departure_dates[0] if departure_dates and departure_dates[0] else '',  # 第一个航段的出发日期
-            'leader_name': src.get('leader_name', passenger_names[0] if passenger_names else ''),
-            'flight_route': ref.description,  # 航线描述
-            'total_passengers': len([name for name in passenger_names if name]),
-            'adult_qty': adult_qty,
-            'child_qty': child_qty,
-            'infant_qty': infant_qty
-        }
+        if itinerary_only:
+            # 乘客/人数不变，只同步跟航段走的两项
+            try:
+                extra_info = json.loads(ref.extra_info) if ref.extra_info else {}
+            except (ValueError, TypeError):
+                extra_info = {}
+            extra_info['departure_date'] = departure_dates[0] if departure_dates and departure_dates[0] else ''
+            extra_info['flight_route'] = ref.description
+        else:
+            extra_info = {
+                'pax_names_display': ', '.join([name for name in passenger_names if name]),  # 乘客姓名列表
+                'departure_date': departure_dates[0] if departure_dates and departure_dates[0] else '',  # 第一个航段的出发日期
+                'leader_name': src.get('leader_name', passenger_names[0] if passenger_names else ''),
+                'flight_route': ref.description,  # 航线描述
+                'total_passengers': len([name for name in passenger_names if name]),
+                'adult_qty': adult_qty,
+                'child_qty': child_qty,
+                'infant_qty': infant_qty
+            }
         ref.extra_info = json.dumps(extra_info)
 
         # 新建时查重（描述和售价此时才算出来）：命中就整单回滚，把已存在的 REF 抛给调用方。
@@ -753,10 +909,30 @@ def _persist_flight_ref(src):
                 db.session.rollback()
                 raise DuplicateFlightRefError(dup_id, dup_number, dup_desc)
 
-        # 如果是编辑，调整预付账款（如果cost_price变化）
+        # 如果是编辑，调整预付账款（如果cost_price变化）；仅改行程不动钱，跳过
         prepayment_msg = ''
-        if ref_id:
+        if ref_id and not itinerary_only:
             prepayment_msg = ref.adjust_prepayment_for_cost_change(old_cost)
+
+        if itinerary_only:
+            # 变更后快照（新航段/格子要 flush 后才查得到），有差异才记一条
+            db.session.flush()
+            itinerary_after = _itinerary_snapshot(ref)
+            summary_lines = _itinerary_diff(itinerary_before, itinerary_after)
+            if summary_lines:
+                db.session.add(ProjectRefChangeLog(
+                    ref_id=ref.id,
+                    header_id=ref.header_id,
+                    change_type='itinerary',
+                    summary='\n'.join(summary_lines),
+                    before_data=json.dumps(itinerary_before, ensure_ascii=False),
+                    after_data=json.dumps(itinerary_after, ensure_ascii=False),
+                    operator_id=getattr(current_user, 'id', None),
+                    operator_name=_operator_display_name(current_user),
+                ))
+                prepayment_msg = '已记录 %d 项行程变更' % len(summary_lines)
+            else:
+                prepayment_msg = '行程无变化'
 
         db.session.commit()
         return ref, header_id, prepayment_msg
@@ -793,6 +969,29 @@ def submit_flight_ref():
     except Exception as e:
         flash(f'保存失败：{str(e)}', 'error')
         return redirect(url_for('business_projects.detail.project_detail', project_id=header_id))
+
+
+@project_ref.route('/flight/itinerary/submit', methods=['POST'])
+@login_required
+@staff_only
+def submit_flight_itinerary():
+    """仅改行程：EO 已付款后航班变动，只改航段与票务信息（不动钱），并记录变更"""
+    ref = ProjectRef.query.get_or_404(request.form.get('ref_id', type=int) or 0)
+    header = ProjectHeader.query.get_or_404(ref.header_id)
+    if not can_access_project(header, current_user):
+        flash('您没有权限修改此REF', 'error')
+        return redirect(url_for('business_projects.detail.project_detail', project_id=header.id))
+
+    edit_url = url_for('business_projects.project_ref.edit_flight_ref', ref_id=ref.id)
+    try:
+        _ref, _header_id, msg = _persist_flight_ref(request.form, itinerary_only=True)
+        flash('行程已保存：%s' % msg, 'success')
+    except FlightRefError as e:
+        flash(str(e), 'error')
+    except Exception as e:
+        flash('保存失败：%s' % str(e), 'error')
+    # 回到编辑页：方便直接点「打印行程单」，也能看到刚记下的变更
+    return redirect(edit_url)
 
 
 def _idempotent_replay_result(ref):
@@ -2337,6 +2536,10 @@ def edit_flight_ref(ref_id):
     # 动态获取供应商类型（从 BusinessType 表）
     supplier_types = [bt.code for bt in BusinessType.query.filter_by(is_active=True).order_by(BusinessType.sort_order).all()]
 
+    # 行程变更记录（仅改行程模式留下的），新的在前
+    change_logs = ProjectRefChangeLog.query.filter_by(ref_id=ref.id).order_by(
+        ProjectRefChangeLog.created_at.desc(), ProjectRefChangeLog.id.desc()).all()
+
     # 当没有乘客数据但REF有价格时，创建回退乘客
     fallback_passenger = None
     if not ref.flight_passengers and ref.selling_price:
@@ -2367,6 +2570,8 @@ def edit_flight_ref(ref_id):
                           supplier_types=supplier_types,
                           has_invoice=has_invoice,
                           eo_paid=eo_paid,
+                          itinerary_only=eo_paid,
+                          change_logs=change_logs,
                           fallback_passenger=fallback_passenger)
 
 

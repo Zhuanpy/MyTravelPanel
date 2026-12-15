@@ -43,6 +43,13 @@
     /* 默认（项目录入）：隐藏航段中的行程单专属行 */
     .flight-segment .seg-row-itinerary { display: none; }
     /* 切到「行程单补充」标签：隐藏项目行与项目专属区块，显示行程单行 */
+    /* 仅改行程模式（EO 已付款）：乘客名单/价格/供应商锁定，只能改航段与票务 */
+    #orderForm.itin-lock .pax-edit-btns,
+    #orderForm.itin-lock #passengersContainer .remove-btn-inline { display: none !important; }
+    #orderForm.itin-lock .itin-locked-field { background-color: #e9ecef; pointer-events: none; }
+    .ref-change-log { font-size: 12px; }
+    .ref-change-log .log-item { border-left: 3px solid #DD6B20; padding: 4px 10px; margin-bottom: 8px; background: #FFFAF0; }
+    .ref-change-log .log-meta { color: #718096; margin-bottom: 2px; }
     #orderForm.tab-itinerary .seg-row-project { display: none; }
     #orderForm.tab-itinerary .seg-row-itinerary { display: table-row; }
     #orderForm.tab-itinerary .project-only { display: none !important; }
@@ -71,7 +78,8 @@
 
 {% block content %}
 <div class="order-container">
-    <form id="orderForm" method="POST" action="{{ url_for('business_projects.project_ref.submit_flight_ref') }}">
+    <form id="orderForm" method="POST"{% if itinerary_only %} class="itin-lock"{% endif %}
+          action="{{ url_for('business_projects.project_ref.submit_flight_itinerary') if itinerary_only else url_for('business_projects.project_ref.submit_flight_ref') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="header_id" value="{{ header_id }}">
         <input type="hidden" name="ref_id" value="{{ ref_id or '' }}">
@@ -96,6 +104,14 @@
                 </div>
             </div>
         </div>
+
+        {% if itinerary_only %}
+        <div class="alert alert-warning py-2 mb-2" style="font-size: 13px;">
+            <i class="fas fa-lock me-1"></i><b>仅改行程模式</b>：EO 已付款，乘客名单、价格、供应商、备注已锁定。
+            可修改航段（航班号 / 日期时间 / 机场 / 航站楼 / 舱位，也可增删航段）和「② 行程单补充」里的 PNR / 票号 / 座位 / 行李 / 护照；
+            保存后会记录变更，然后可直接「打印行程单」。
+        </div>
+        {% endif %}
 
         <!-- 录入双标签 -->
         <div class="seg-tabs">
@@ -165,7 +181,7 @@
             {% if eo_paid %}<div class="alert alert-info py-1 mb-2" style="font-size: 12px;"><i class="fas fa-lock me-1"></i>EO已付款，成本价已锁定。</div>{% endif %}
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 2px solid #2B6CB0;">
                 <div class="section-title" style="margin-bottom: 0; padding-bottom: 0; border-bottom: none;"><i class="fas fa-users me-2"></i>乘客信息</div>
-                <div style="display: flex; gap: 8px;">
+                <div class="pax-edit-btns" style="display: flex; gap: 8px;">
                     <button type="button" class="btn btn-outline-info btn-sm" onclick="loadProjectMembers()" title="从项目人员名单导入">
                         <i class="fas fa-address-book me-1"></i>导入人员
                     </button>
@@ -203,13 +219,27 @@
         <div class="form-section">
             <div class="section-title"><i class="fas fa-cogs me-2"></i>操作</div>
             <div class="d-flex justify-content-center gap-3">
-                <button type="submit" class="btn btn-success btn-sm" style="width: 120px;"><i class="fas fa-save me-1"></i>{% if ref %}更新{% else %}保存{% endif %}</button>
+                {% if itinerary_only %}<button type="submit" class="btn btn-warning btn-sm" style="width: 150px;"><i class="fas fa-save me-1"></i>仅保存行程变更</button>
+                {% else %}<button type="submit" class="btn btn-success btn-sm" style="width: 120px;"><i class="fas fa-save me-1"></i>{% if ref %}更新{% else %}保存{% endif %}</button>{% endif %}
                 <a href="{{ url_for('business_projects.detail.project_detail', project_id=header_id) }}" class="btn btn-outline-secondary btn-sm" style="width: 120px;"><i class="fas fa-arrow-left me-1"></i>返回</a>
                 {% if ref is defined and ref %}<a href="{{ url_for('flights_booking.print_itinerary', order_id=ref.id) }}" target="_blank" class="btn btn-info btn-sm" style="width: 120px;"><i class="fas fa-print me-1"></i>打印行程单</a>{% endif %}
                 {% if ref is defined and ref and ref.eos %}<span class="btn btn-outline-success btn-sm" style="width: 120px; cursor: default;"><i class="fas fa-check me-1"></i>{{ ref.eos.eo_number }}</span>
                 {% elif ref is defined and ref %}<button type="button" class="btn btn-warning btn-sm" style="width: 120px;" onclick="quickCreateEO({{ ref.id }})"><i class="fas fa-plus me-1"></i>创建EO</button>{% endif %}
             </div>
         </div>
+
+        {% if change_logs %}
+        <!-- 行程变更记录 -->
+        <div class="form-section ref-change-log">
+            <div class="section-title"><i class="fas fa-history me-2"></i>行程变更记录（{{ change_logs|length }}）</div>
+            {% for log in change_logs %}
+            <div class="log-item">
+                <div class="log-meta">{{ log.created_at.strftime('%Y-%m-%d %H:%M') if log.created_at else '' }} · {{ log.operator_name or '-' }}</div>
+                {% for line in log.summary_lines %}<div>{{ line }}</div>{% endfor %}
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
     </form>
 
     <!-- Project Members Modal -->
@@ -343,6 +373,7 @@ window.segmentsData = [
 window.isEditMode = {{ 'true' if ref is defined and ref else 'false' }};
 window.hasInvoice = {{ 'true' if has_invoice else 'false' }};
 window.eoPaid = {{ 'true' if eo_paid else 'false' }};
+window.itineraryOnly = {{ 'true' if itinerary_only else 'false' }};
 console.log('segmentsData:', window.segmentsData);
 console.log('passengersData:', window.passengersData);
 console.log('isEditMode:', window.isEditMode);
@@ -374,6 +405,16 @@ function applyPriceLock() {
     }
 }
 
+// 仅改行程模式：乘客名单/价格/供应商/备注锁死（后端也会忽略这些字段，这里只是防误操作）
+function applyItineraryOnlyLock() {
+    if (!window.itineraryOnly) return;
+    document.querySelectorAll('#passengersContainer .passenger-name-input, .selling-price-input, .cost-price-input, textarea[name="remarks"]')
+        .forEach(function (el) { el.readOnly = true; el.style.backgroundColor = '#e9ecef'; });
+    // select 不能 readOnly，disabled 又不提交；用样式挡住点击
+    document.querySelectorAll('#passengersContainer .passenger-type-select, #supplier_type, #supplier_name, select[name="status"]')
+        .forEach(function (el) { el.classList.add('itin-locked-field'); el.tabIndex = -1; });
+}
+
 // 姓名自动转大写：REF 乘客姓名输入框
 // 用事件委托监听 input，动态新增的输入框也能生效；
 // 重设 value 会把光标弹到末尾，所以改完要把光标位置还原。
@@ -403,6 +444,8 @@ document.addEventListener('DOMContentLoaded', function() {
     function initializePage() {
         // 应用价格锁定逻辑
         applyPriceLock();
+        // 仅改行程模式：乘客行在 loadExistingData 里才生成，下面加载完再锁一次
+        applyItineraryOnlyLock();
 
         // Select2配置对象
         window.select2Config = {
@@ -441,6 +484,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (window.isEditMode) {
             // 编辑模式：加载现有数据
             loadExistingData();
+            applyItineraryOnlyLock();
             // 自动加载现有航段到解析器
             setTimeout(() => {
                 loadExistingSegmentsToParser();
@@ -745,7 +789,7 @@ function unlockFrequentTravelerRow(card, nameInput) {
     card.dataset.frequentTravelerId = '';
     card.dataset.libPassport = '';
     if (nameInput) {
-        nameInput.readOnly = false;
+        nameInput.readOnly = !!window.itineraryOnly;  // 仅改行程模式下姓名始终只读
         nameInput.classList.remove('ft-locked');
         nameInput.title = '';
     }

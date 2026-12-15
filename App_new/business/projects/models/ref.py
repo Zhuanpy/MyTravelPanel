@@ -331,15 +331,15 @@ class ProjectRef(db.Model):
 
     @property
     def flight_passengers(self):
-        """获取机票乘客信息"""
+        """获取机票乘客信息（按 id 排序：编辑页表单序号与「仅改行程」保存按此顺序对齐）"""
         from ...flight.models.flight import ProjectFlightPassenger  # 避免循环导入
-        return ProjectFlightPassenger.query.filter_by(ref_id=self.id).all()
+        return ProjectFlightPassenger.query.filter_by(ref_id=self.id).order_by(ProjectFlightPassenger.id).all()
 
     @property
     def flight_segments(self):
         """获取机票航段信息"""
         from ...flight.models.flight import ProjectFlightSegment  # 避免循环导入
-        return ProjectFlightSegment.query.filter_by(ref_id=self.id).all()
+        return ProjectFlightSegment.query.filter_by(ref_id=self.id).order_by(ProjectFlightSegment.id).all()
 
     @property
     def has_received_payment(self):
