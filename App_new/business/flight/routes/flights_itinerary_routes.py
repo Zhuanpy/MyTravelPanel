@@ -322,6 +322,25 @@ def _lookup_iata(name):
     clean_name = re.sub(r'[（(][^）)]*[）)]', '', name).strip()
     paren_content = re.search(r'[（(]([^）)]*)[）)]', name)
 
+    # "城市（机场）"格式：先按 城市 + 机场名关键词 精确定位。
+    # 否则 "北京（首都）" 会先按城市 "北京" 命中城市码 BJS（其中文名误存为南苑），
+    # 首都/大兴全被解析成 BJS
+    if paren_content and clean_name:
+        keyword = re.sub(r'(国际)?机场$', '', paren_content.group(1).strip())
+        if keyword:
+            airport = AirportData.query.filter(
+                db.or_(
+                    db.func.upper(AirportData.city_name) == clean_name.upper(),
+                    db.func.upper(AirportData.city_name_en) == clean_name.upper(),
+                ),
+                db.or_(
+                    AirportData.airport_name_cn.ilike(f'%{keyword}%'),
+                    AirportData.airport_name_en.ilike(f'%{keyword}%'),
+                ),
+            ).first()
+            if airport:
+                return airport.airport_IATA
+
     # 搜索列表：先原名，再去括号名，再括号内容
     search_names = [name.strip()]
     if clean_name != name.strip():
