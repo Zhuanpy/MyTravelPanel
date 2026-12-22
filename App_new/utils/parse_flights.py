@@ -696,20 +696,26 @@ def parse_format_ctrip_detail(text, year=None):
     return flights
 
 
+# 酷航航段标题：
+#   单程/往返  "1. Depart - SIN to NKG" / "2. Return - NKG to SIN"
+#   多城市     "Flight 1 - NKG to SIN"
+_SCOOT_HEADER = (
+    r"(?:\b\d+\.\s+(?:Depart|Return)|\bFlight\s+\d+)\s+-\s+"
+    r"([A-Z]{3})\s+to\s+([A-Z]{3})\b"
+)
+
+
 def parse_format_scoot(text, year=None):
-    """解析酷航 Scoot 网页格式"""
+    """解析酷航 Scoot 网页格式（单程/往返/多城市）"""
     if year is None:
         year = datetime.now().year
 
     flights = []
-    segments = re.split(r"(?=\d+\.\s+(?:Depart|Return)\s+-\s+)", text)
+    headers = list(re.finditer(_SCOOT_HEADER, text))
 
-    for seg in segments:
-        header = re.match(
-            r"\d+\.\s+(?:Depart|Return)\s+-\s+([A-Z]{3})\s+to\s+([A-Z]{3})", seg
-        )
-        if not header:
-            continue
+    for i, header in enumerate(headers):
+        end = headers[i + 1].start() if i + 1 < len(headers) else len(text)
+        seg = text[header.start():end]
 
         dep_code = header.group(1)
         arr_code = header.group(2)
@@ -745,7 +751,8 @@ def parse_format_scoot(text, year=None):
             "arr_time": arr_time,
             "dep_date": dep_date.strftime("%d%b").upper(),
             "dep_day": DAY_ABBR[dep_date.weekday()],
-            "next_day": arr_date.date() > dep_date.date(),
+            # 用不等判断：31 Dec 出发 1 Jan 到达时，同一年份下到达日反而更小
+            "next_day": arr_date.date() != dep_date.date(),
         })
 
     return flights
