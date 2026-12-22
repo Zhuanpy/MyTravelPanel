@@ -32,7 +32,7 @@ class CustomerCompanyForm(FlaskForm):
     company_code = StringField('公司代码', [
         Length(max=50, message='公司代码不能超过50个字符')
     ])
-    
+
     contact_person = StringField('联系人', [
         Length(max=50, message='联系人不能超过50个字符')
     ])
