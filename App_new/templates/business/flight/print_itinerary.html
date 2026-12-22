@@ -74,6 +74,11 @@
         body.hide-letterhead .company-header,
         body.hide-letterhead .brand-rule { display: none !important; }
         body.hide-stamp .stamp-row { display: none !important; }
+        /* 语言切换：默认中英文；全英文时隐藏所有中文（.zh / .cn-sub），显示 .en-only 替代内容 */
+        .en-only { display: none; }
+        body.lang-en .zh,
+        body.lang-en .cn-sub { display: none !important; }
+        body.lang-en .en-only { display: inline; }
 
         /* 主体 */
         .print-page {
@@ -207,8 +212,9 @@
         /* 城市名作大标题（如 "Jinan 济南"）；长城市名按宽度分档缩小字号，见 point_title 宏 */
         .seg-point-code { font-size: 17px; font-weight: bold; color: #333; line-height: 1.2; }
         .seg-point-code-sm { font-size: 14px; }
+        body.lang-en .seg-point-code-en-fit { font-size: 17px; }  /* 去掉中文后放得下，恢复大字 */
         .seg-point-code .nowrap { white-space: nowrap; }
-        .seg-point-iata { font-size: 11px; font-weight: bold; color: #555; letter-spacing: 1px; margin-top: 2px; }
+        .seg-point-iata { font-size: 12px; font-weight: bold; color: #555; }
         /* 机场全称：同一城市多机场（如北京 PEK/PKX）时靠三字码不够明确，必须写清是哪个机场 */
         .seg-point-airport { font-size: 9px; color: #777; margin-top: 1px; line-height: 1.3; }
         .seg-point-airport-en { font-size: 9px; color: #777; }
@@ -314,12 +320,19 @@
     </style>
 </head>
 {# 公司抬头、公司盖章默认不打印，需要时在上方开关里勾选 #}
-<body class="hide-letterhead hide-stamp">
+{# 语言默认中英文；?lang=en 直接打开全英文版（供链接 / Hermes 导出 PDF 使用） #}
+{% set lang_en = request.args.get('lang') == 'en' %}
+<body class="hide-letterhead hide-stamp{{ ' lang-en' if lang_en }}">
 
 <!-- 操作按钮 -->
 <div class="no-print">
     <button class="btn-print" onclick="window.print()">打印 Print</button>
     <button class="btn-back" onclick="window.close()">关闭 Close</button>
+    <div class="print-toggles">
+        <span>语言：</span>
+        <label><input type="radio" name="itinerary-lang" value="bi" {{ '' if lang_en else 'checked' }} onchange="setLang(this.value)"> 中英文</label>
+        <label><input type="radio" name="itinerary-lang" value="en" {{ 'checked' if lang_en else '' }} onchange="setLang(this.value)"> 全英文</label>
+    </div>
     <div class="print-toggles">
         <span>打印显示：</span>
         <label><input type="checkbox" id="toggle-passport" checked onchange="toggleField('passport', this.checked)"> 护照号码</label>
@@ -335,6 +348,11 @@
         document.body.classList.toggle('hide-' + name, !show);
     }
 
+    // 切换语言：en=全英文，bi=中英文
+    function setLang(lang) {
+        document.body.classList.toggle('lang-en', lang === 'en');
+    }
+
     // 刷新时浏览器会恢复上次的勾选状态，这里按勾选框重新同步一次 body 类，
     // 避免出现"框没勾但抬头还在"的错位
     document.addEventListener('DOMContentLoaded', function () {
@@ -342,6 +360,8 @@
             var box = document.getElementById('toggle-' + name);
             if (box) { toggleField(name, box.checked); }
         });
+        var lang = document.querySelector('input[name="itinerary-lang"]:checked');
+        if (lang) { setLang(lang.value); }
     });
 </script>
 
@@ -370,16 +390,16 @@
     <div class="itinerary-title">
         <div>
             <h2>Flight Itinerary</h2>
-            <div class="subtitle">电子客票行程单</div>
+            <div class="subtitle zh">电子客票行程单</div>
             <div class="booking-ref">Booking Ref: <strong>{{ ref.ref_number }}</strong></div>
         </div>
         <div class="issue-date">
-            Date / 日期: <strong>{{ ref.created_at.strftime('%d %b %Y') if ref.created_at else '' }}</strong>
+            Date<span class="zh"> / 日期</span>: <strong>{{ ref.created_at.strftime('%d %b %Y') if ref.created_at else '' }}</strong>
         </div>
     </div>
 
     <!-- 乘客信息 -->
-    <div class="section-title">Passenger Information / 乘客信息</div>
+    <div class="section-title">Passenger Information<span class="zh"> / 乘客信息</span></div>
     <table class="pax-table">
         <thead>
             <tr>
@@ -397,25 +417,25 @@
                 <td>{{ pax.name }}</td>
                 <td class="col-passport">{{ pax_passports.get(pax.id) or pax.passport_number or '-' }}</td>
                 <td>
-                    {% if pax.passenger_type == 'adult' %}Adult / 成人
-                    {% elif pax.passenger_type == 'child' %}Child / 儿童
-                    {% elif pax.passenger_type == 'infant' %}Infant / 婴儿
+                    {% if pax.passenger_type == 'adult' %}Adult<span class="zh"> / 成人</span>
+                    {% elif pax.passenger_type == 'child' %}Child<span class="zh"> / 儿童</span>
+                    {% elif pax.passenger_type == 'infant' %}Infant<span class="zh"> / 婴儿</span>
                     {% else %}{{ pax.passenger_type }}
                     {% endif %}
                 </td>
             </tr>
             {% else %}
             <tr>
-                <td colspan="4" style="text-align: center; color: #999;">No passenger data / 暂无乘客数据</td>
+                <td colspan="4" style="text-align: center; color: #999;">No passenger data<span class="zh"> / 暂无乘客数据</span></td>
             </tr>
             {% endfor %}
         </tbody>
     </table>
 
     <!-- 航班信息 -->
-    <div class="section-title">Flight Information / 航班信息</div>
+    <div class="section-title">Flight Information<span class="zh"> / 航班信息</span></div>
 
-    {# 宏：航段端点标题。城市名大字显示，三字码小字跟在下面；库里没有城市名时退回三字码大字 #}
+    {# 宏：航段端点标题。城市名大字显示，三字码加括号跟在后面；库里没有城市名时退回三字码大字 #}
     {% macro point_title(iata, info) %}
     {% set city_en = info.get('city_en', '') %}
     {% set city_cn = info.get('city_cn', '') %}
@@ -424,9 +444,9 @@
        实在放不下时只在两者之间换行（英文一行、中文一行），不会把 "Ho Chi Minh" 拦腰截断 #}
     {% set name_width = (city_en|length) + (city_cn|length) * 2 + (1 if city_en and city_cn else 0) %}
     {# 只分两档且差距小：同一航段里一长一短（Beijing / Kota Kinabalu）时大小不会悬殊 #}
-    {% set size_class = '' if name_width <= 17 else 'seg-point-code-sm' %}
-    <div class="seg-point-code {{ size_class }}">{% if city_en %}<span class="nowrap">{{ city_en }}</span>{% endif %}{% if city_en and city_cn %} {% endif %}{% if city_cn %}<span class="nowrap">{{ city_cn }}</span>{% endif %}</div>
-    <div class="seg-point-iata">{{ iata|upper }}</div>
+    {% set size_class = '' if name_width <= 15 else ('seg-point-code-sm seg-point-code-en-fit' if city_en|length <= 17 else 'seg-point-code-sm') %}
+    {# 三字码括号跟在城市名后，与中文名绑在一起不断行；没有英文城市名时，全英文版直接用三字码作标题 #}
+    <div class="seg-point-code {{ size_class }}">{% if city_en %}<span class="nowrap">{{ city_en }}</span> {% endif %}<span class="nowrap{{ '' if city_en else ' zh' }}">{% if city_cn %}<span class="zh">{{ city_cn }} </span>{% endif %}<span class="seg-point-iata">({{ iata|upper }})</span></span>{% if not city_en %}<span class="en-only">{{ iata|upper }}</span>{% endif %}</div>
     {% else %}
     <div class="seg-point-code">{{ iata|upper }}</div>
     {% endif %}
@@ -444,7 +464,7 @@
                      and not (name_en == name_en|upper and ' ' not in name_en|trim) %}
     {% if show_en or name_cn %}
     {# 中文机场名在前，英文全称跟在旁边 #}
-    <div class="seg-point-airport">{% if name_cn %}{{ name_cn }}{% endif %}{% if name_cn and show_en %} {% endif %}{% if show_en %}<span class="seg-point-airport-en">{{ name_en }}</span>{% endif %}</div>
+    <div class="seg-point-airport">{% if name_cn %}<span class="zh">{{ name_cn }} </span>{% endif %}{% if show_en %}<span class="seg-point-airport-en">{{ name_en }}</span>{% endif %}</div>
     {% endif %}
     {% endmacro %}
 
@@ -457,7 +477,8 @@
         <div class="seg-card-header">
             <span class="seg-flight-info">
                 ✈ {{ seg.flight_number }}
-                {% if seg.airline_name %}<span class="airline">{{ seg.airline_name }}</span>{% endif %}
+                {# 航司名若录的是中文，全英文版不显示（航班号已能识别航司） #}
+                {% if seg.airline_name %}<span class="airline{{ ' zh' if seg.airline_name|select('gt', '⺀')|list else '' }}">{{ seg.airline_name }}</span>{% endif %}
             </span>
             <span>{% if seg.departure_time %}{{ seg.departure_time.strftime('%A, %d %b %Y').upper() }} <span class="cn-sub" style="display:inline;">{{ seg.departure_time.strftime('%Y年%m月%d日') }} {{ cn_weekdays[seg.departure_time.weekday()] }}</span>{% else %}-{% endif %}</span>
         </div>
@@ -470,8 +491,8 @@
                     </div>
                     <div class="seg-point-right seg-point-when">
                         <div class="seg-point-time">{{ seg.departure_time.strftime('%H:%M') if seg.departure_time else '-' }}</div>
-                        <div class="seg-point-date">{{ seg.departure_time.strftime('%d %b %Y') if seg.departure_time else '' }}{% if seg.departure_time %} / {{ seg.departure_time.strftime('%m月%d日') }}{% endif %}</div>
-                        <div class="seg-point-terminal">Terminal / 航站楼 {{ seg.departure_terminal or '-' }}</div>
+                        <div class="seg-point-date">{{ seg.departure_time.strftime('%d %b %Y') if seg.departure_time else '' }}{% if seg.departure_time %}<span class="zh"> / {{ seg.departure_time.strftime('%m月%d日') }}</span>{% endif %}</div>
+                        <div class="seg-point-terminal">Terminal<span class="zh"> / 航站楼</span> {{ seg.departure_terminal or '-' }}</div>
                     </div>
                 </div>
                 <div class="seg-arrow">
@@ -480,8 +501,8 @@
                 <div class="seg-point arr-point">
                     <div class="seg-point-left seg-point-when">
                         <div class="seg-point-time">{{ seg.arrival_time.strftime('%H:%M') if seg.arrival_time else '-' }}{% if seg.departure_time and seg.arrival_time and seg.arrival_time.date() > seg.departure_time.date() %} <span class="next-day">+{{ (seg.arrival_time.date() - seg.departure_time.date()).days }}</span>{% endif %}</div>
-                        <div class="seg-point-date">{{ seg.arrival_time.strftime('%d %b %Y') if seg.arrival_time else '' }}{% if seg.arrival_time %} / {{ seg.arrival_time.strftime('%m月%d日') }}{% endif %}</div>
-                        <div class="seg-point-terminal">Terminal / 航站楼 {{ seg.arrival_terminal or '-' }}</div>
+                        <div class="seg-point-date">{{ seg.arrival_time.strftime('%d %b %Y') if seg.arrival_time else '' }}{% if seg.arrival_time %}<span class="zh"> / {{ seg.arrival_time.strftime('%m月%d日') }}</span>{% endif %}</div>
+                        <div class="seg-point-terminal">Terminal<span class="zh"> / 航站楼</span> {{ seg.arrival_terminal or '-' }}</div>
                     </div>
                     <div class="seg-point-right">
                         {{ point_title(seg.arrival_airport, arr_info) }}
@@ -491,6 +512,8 @@
             </div>
             {# 舱位是航段级的（全体乘客一致），作为一列跟着每行走 #}
             {% set cabin = seg.cabin_class if seg.cabin_class and seg.cabin_class|length > 2 else '-' %}
+            {% set cabin_en = {'经济舱': 'Economy', '超级经济舱': 'Premium Economy', '高端经济舱': 'Premium Economy',
+                               '商务舱': 'Business', '公务舱': 'Business', '头等舱': 'First'}.get(cabin) %}
             {% set rows = pax_rows.get(seg.id, []) if pax_rows else [] %}
             {% if rows %}
             <table class="seg-pax-table">
@@ -508,7 +531,7 @@
                     {% for row in rows %}
                     <tr>
                         <td>{{ row.name }}</td>
-                        <td>{{ cabin }}</td>
+                        <td>{% if cabin_en %}<span class="zh">{{ cabin }}</span><span class="en-only">{{ cabin_en }}</span>{% else %}{{ cabin }}{% endif %}</td>
                         <td>{{ row.pnr or '-' }}</td>
                         <td class="field-ticket">{{ row.ticket_number or '-' }}</td>
                         <td class="field-seat">{{ row.seat or '-' }}</td>
@@ -520,8 +543,8 @@
             {% else %}
             <div class="seg-details">
                 <div class="seg-detail-item">
-                    <div class="seg-detail-label">Class / 舱位</div>
-                    <div class="seg-detail-value">{{ cabin }}</div>
+                    <div class="seg-detail-label">Class<span class="zh"> / 舱位</span></div>
+                    <div class="seg-detail-value">{% if cabin_en %}<span class="zh">{{ cabin }}</span><span class="en-only">{{ cabin_en }}</span>{% else %}{{ cabin }}{% endif %}</div>
                 </div>
             </div>
             {% endif %}
@@ -532,7 +555,7 @@
     {% for seg in segments %}
     {{ segment_card(seg, seg_pax_rows) }}
     {% else %}
-    <div class="seg-no-data">No flight data / 暂无航班数据</div>
+    <div class="seg-no-data">No flight data<span class="zh"> / 暂无航班数据</span></div>
     {% endfor %}
 
     <!-- 公司盖章（可勾选打印） -->
@@ -554,7 +577,7 @@
     <!-- 底部说明 -->
     <div class="footer-note">
         <p>This is an electronic ticket itinerary. Please present this document along with a valid photo ID at check-in.</p>
-        <p>此为电子客票行程单，请携带本行程单及有效身份证件办理登机手续。</p>
+        <p class="zh">此为电子客票行程单，请携带本行程单及有效身份证件办理登机手续。</p>
     </div>
 </div>
 

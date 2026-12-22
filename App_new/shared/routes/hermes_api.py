@@ -210,7 +210,7 @@ _CATALOG = {
                 {'method': 'GET', 'path': '/projects/invoice/<invoice_id>',
                  'input': '-', 'desc': '发票页；printToPDF → 发票 PDF（@media print 只输出发票区）'},
                 {'method': 'GET', 'path': '/flights_booking/print_itinerary/<ref_id>',
-                 'input': '-', 'desc': '行程单打印页（独立 A4 HTML）；printToPDF → 行程单 PDF'},
+                 'input': '-', 'desc': '行程单打印页（独立 A4 HTML，默认中英文，加 ?lang=en 为全英文）；printToPDF → 行程单 PDF'},
             ],
         },
     ],
