@@ -1242,14 +1242,251 @@ def cancel_invoice(invoice_id):
         }), 500
 
 
+def _build_invoice_list_query():
+    """按请求参数构建发票列表查询（已筛选、已排序、未分页），列表页与导出共用
+
+    返回 (query, current_filters)
+    """
+    from sqlalchemy import and_, or_, desc, asc
+    from datetime import timedelta, date
+    from App_new.business.projects.models.project import CustomerCompany
+
+    status = request.args.get('status', 'confirmed').strip()
+    payment_status = request.args.get('payment_status', '').strip()
+    invoice_type = request.args.get('invoice_type', '').strip()
+    currency = request.args.get('currency', '').strip()
+    company_id = request.args.get('company_id', None, type=int)
+    group = request.args.get('group', '').strip()  # 集团/关联标签
+    contact = request.args.get('contact', '').strip()  # 项目联系人
+    date_range = request.args.get('date_range', '').strip()
+    start_date = request.args.get('start_date', '').strip()
+    end_date = request.args.get('end_date', '').strip()
+    month = request.args.get('month', '').strip()  # YYYY-MM，起止日期都为空时生效
+    min_amount = request.args.get('min_amount', None, type=float)
+    max_amount = request.args.get('max_amount', None, type=float)
+    keyword = request.args.get('keyword', '').strip()
+    tag = request.args.get('tag', '').strip()
+    sort_by = request.args.get('sort_by', 'invoice_date').strip()
+    sort_order = request.args.get('sort_order', 'desc').strip()
+
+    # 构建查询
+    query = db.session.query(
+        ProjectInvoice,
+        ProjectHeader.hid.label('project_hid'),
+        ProjectHeader.desc.label('project_name'),
+        CustomerCompany.company_name.label('company_name')
+    ).join(
+        ProjectHeader, ProjectInvoice.header_id == ProjectHeader.id, isouter=True
+    ).join(
+        CustomerCompany, ProjectHeader.company_id == CustomerCompany.id, isouter=True
+    )
+
+    filters = []
+
+    if status:
+        filters.append(ProjectInvoice.status == status)
+
+    # 公司筛选
+    if company_id:
+        filters.append(ProjectHeader.company_id == company_id)
+    # 集团筛选（按项目所属公司的集团标签）
+    if group:
+        filters.append(CustomerCompany.group_name == group)
+    # 联系人筛选：用模糊匹配，和项目列表保持一致
+    # （contact 是自由文本，同一个人常有大小写/空格/后缀差异，精确匹配会漏单）
+    if contact:
+        filters.append(ProjectHeader.contact.ilike(f'%{contact}%'))
+    if payment_status:
+        if payment_status == 'outstanding':
+            # 未结清 = 未付款 + 部分付款，一次筛出所有还欠钱的发票
+            filters.append(ProjectInvoice.payment_status.in_(['unpaid', 'partial_paid']))
+            filters.append(ProjectInvoice.amount > 0)
+        else:
+            filters.append(ProjectInvoice.payment_status == payment_status)
+            # 兜底：unpaid 时排除零额壳子发票（amount=0 不应该出现在"待收款"清单里，
+            # 即便历史 payment_status 没被同步到 paid，列表也保持干净）
+            if payment_status == 'unpaid':
+                filters.append(ProjectInvoice.amount > 0)
+    if invoice_type:
+        filters.append(ProjectInvoice.invoice_type == invoice_type)
+    if currency:
+        filters.append(ProjectInvoice.currency == currency)
+
+    # 日期筛选（优先级：start_date/end_date > month > date_range）
+    if start_date:
+        try:
+            sd = datetime.strptime(start_date, '%Y-%m-%d').date()
+            filters.append(ProjectInvoice.invoice_date >= sd)
+        except ValueError:
+            pass
+    if end_date:
+        try:
+            ed = datetime.strptime(end_date, '%Y-%m-%d').date()
+            filters.append(ProjectInvoice.invoice_date <= ed)
+        except ValueError:
+            pass
+
+    # 月份筛选：仅当起止日期都未填时生效
+    if (not start_date and not end_date) and month:
+        try:
+            year_str, month_str = month.split('-')
+            yr, mo = int(year_str), int(month_str)
+            m_start = date(yr, mo, 1)
+            m_end = date(yr + 1, 1, 1) - timedelta(days=1) if mo == 12 \
+                    else date(yr, mo + 1, 1) - timedelta(days=1)
+            filters.append(and_(ProjectInvoice.invoice_date >= m_start,
+                                ProjectInvoice.invoice_date <= m_end))
+        except (ValueError, TypeError):
+            pass
+
+    if (not start_date and not end_date and not month) and date_range:
+        today = date.today()
+        if date_range == 'today':
+            filters.append(ProjectInvoice.invoice_date == today)
+        elif date_range == 'week':
+            start = today - timedelta(days=today.weekday())
+            end = start + timedelta(days=6)
+            filters.append(and_(ProjectInvoice.invoice_date >= start, ProjectInvoice.invoice_date <= end))
+        elif date_range == 'month':
+            start = today.replace(day=1)
+            if today.month == 12:
+                end = today.replace(year=today.year + 1, month=1, day=1) - timedelta(days=1)
+            else:
+                end = today.replace(month=today.month + 1, day=1) - timedelta(days=1)
+            filters.append(and_(ProjectInvoice.invoice_date >= start, ProjectInvoice.invoice_date <= end))
+        elif date_range == 'year':
+            start = today.replace(month=1, day=1)
+            end = today.replace(month=12, day=31)
+            filters.append(and_(ProjectInvoice.invoice_date >= start, ProjectInvoice.invoice_date <= end))
+
+    if min_amount is not None and min_amount > 0:
+        filters.append(ProjectInvoice.amount >= float(min_amount))
+    if max_amount is not None and max_amount > 0:
+        filters.append(ProjectInvoice.amount <= float(max_amount))
+
+    if keyword:
+        kw = f"%{keyword}%"
+        # 同时匹配项目当前归属公司名，避免发票快照 customer_company 过期导致漏搜
+        filters.append(or_(
+            ProjectInvoice.invoice_number.ilike(kw),
+            ProjectInvoice.customer_name.ilike(kw),
+            ProjectInvoice.customer_company.ilike(kw),
+            ProjectInvoice.remarks.ilike(kw),
+            ProjectHeader.hid.ilike(kw),
+            ProjectHeader.desc.ilike(kw),
+            CustomerCompany.company_name.ilike(kw)
+        ))
+
+    # 标签筛选
+    if tag:
+        filters.append(ProjectInvoice.tags.like(f'%"{tag}"%'))
+
+    if filters:
+        query = query.filter(and_(*filters))
+
+    # 排序
+    if sort_by == 'invoice_date':
+        order_col = ProjectInvoice.invoice_date
+    elif sort_by == 'amount':
+        order_col = ProjectInvoice.amount
+    elif sort_by == 'due_date':
+        order_col = ProjectInvoice.due_date
+    elif sort_by == 'created_at':
+        order_col = ProjectInvoice.created_at
+    else:
+        order_col = ProjectInvoice.invoice_date
+
+    query = query.order_by(asc(order_col) if sort_order == 'asc' else desc(order_col))
+
+    current_filters = {
+        'status': status,
+        'payment_status': payment_status,
+        'invoice_type': invoice_type,
+        'currency': currency,
+        'company_id': company_id,
+        'group': group,
+        'contact': contact,
+        'date_range': date_range,
+        'start_date': start_date,
+        'end_date': end_date,
+        'month': month,
+        'min_amount': min_amount,
+        'max_amount': max_amount,
+        'keyword': keyword,
+        'tag': tag,
+        'sort_by': sort_by,
+        'sort_order': sort_order,
+    }
+    return query, current_filters
+
+
 @project_invoice.route('/export', methods=['GET'])
 @login_required
 @staff_only
 def export_invoices():
-    """导出发票列表"""
-    # TODO: 实现导出功能
-    flash('导出功能开发中', 'info')
-    return redirect(url_for('business_projects.project_invoice.invoice_list'))
+    """导出发票列表 Excel - 与列表页筛选、排序一致，包含所有页"""
+    from App_new.utils.excel_export import send_table_as_excel
+
+    try:
+        query, _ = _build_invoice_list_query()
+
+        rows = []
+        totals = {}  # 币种 -> [金额, 已付, 余额]
+        for inv, project_hid, project_name, company_name in query.all():
+            amount = float(inv.amount or 0)
+            paid = float(inv.paid_amount or 0)
+            balance = round(amount - paid, 2)
+            rows.append([
+                inv.invoice_number,
+                project_hid or '',
+                project_name or '',
+                company_name or inv.customer_company or '',
+                inv.customer_name or '',
+                inv.invoice_date,
+                inv.due_date,
+                inv.currency,
+                amount,
+                paid,
+                balance,
+                inv.payment_status_display,
+                inv.status_display,
+                ', '.join(str(t) for t in inv.tags_list),
+                inv.remarks or '',
+            ])
+            total = totals.setdefault(inv.currency, [0, 0, 0])
+            for idx, value in enumerate((amount, paid, balance)):
+                total[idx] += value
+
+        # 不同币种不能相加，按币种各出一行合计
+        total_rows = [
+            ['Total 合计', '', '', '', '', None, None, cur, *(round(v, 2) for v in total), '', '', '', '']
+            for cur, total in sorted(totals.items())
+        ]
+        money = '#,##0.00'
+        columns = [
+            ('发票号 Invoice No', 18, None),
+            ('项目 Project', 16, None),
+            ('项目名称 Project Name', 32, None),
+            ('客户公司 Company', 32, None),
+            ('乘客 Customer', 26, None),
+            ('日期 Date', 13, 'yyyy-mm-dd'),
+            ('到期日 Due Date', 16, 'yyyy-mm-dd'),
+            ('币种 Currency', 14, None),
+            ('金额 Amount', 15, money),
+            ('已付 Paid', 15, money),
+            ('余额 Balance', 15, money),
+            ('付款状态 Payment', 18, None),
+            ('发票状态 Status', 16, None),
+            ('标签 Tags', 20, None),
+            ('备注 Remarks', 40, None),
+        ]
+        return send_table_as_excel(
+            f'Invoices_{datetime.now():%Y%m%d_%H%M%S}.xlsx', 'Invoices', columns, rows, total_rows)
+    except Exception as e:
+        db.session.rollback()
+        logger.exception('发票列表导出失败')
+        flash(f'发票导出失败：{str(e)}', 'error')
+        return redirect(url_for('business_projects.project_invoice.invoice_list'))
 
 
 @project_invoice.route('/list', methods=['GET'])
@@ -1258,159 +1495,13 @@ def export_invoices():
 def invoice_list():
     """发票列表 - 支持筛选、搜索和分页"""
     try:
-        from sqlalchemy import and_, or_, desc, asc, func
-        from datetime import timedelta, date
+        from sqlalchemy import func
         from App_new.business.projects.models.project import CustomerCompany
 
-        # 获取筛选参数
         page = request.args.get('page', 1, type=int)
         per_page = request.args.get('per_page', 25, type=int)
-        status = request.args.get('status', 'confirmed').strip()
-        payment_status = request.args.get('payment_status', '').strip()
-        invoice_type = request.args.get('invoice_type', '').strip()
-        currency = request.args.get('currency', '').strip()
-        company_id = request.args.get('company_id', None, type=int)
-        group = request.args.get('group', '').strip()  # 集团/关联标签
-        contact = request.args.get('contact', '').strip()  # 项目联系人
-        date_range = request.args.get('date_range', '').strip()
-        start_date = request.args.get('start_date', '').strip()
-        end_date = request.args.get('end_date', '').strip()
-        month = request.args.get('month', '').strip()  # YYYY-MM，起止日期都为空时生效
-        min_amount = request.args.get('min_amount', None, type=float)
-        max_amount = request.args.get('max_amount', None, type=float)
-        keyword = request.args.get('keyword', '').strip()
-        tag = request.args.get('tag', '').strip()
-        sort_by = request.args.get('sort_by', 'invoice_date').strip()
-        sort_order = request.args.get('sort_order', 'desc').strip()
-
-        # 构建查询
-        query = db.session.query(
-            ProjectInvoice,
-            ProjectHeader.hid.label('project_hid'),
-            ProjectHeader.desc.label('project_name'),
-            CustomerCompany.company_name.label('company_name')
-        ).join(
-            ProjectHeader, ProjectInvoice.header_id == ProjectHeader.id, isouter=True
-        ).join(
-            CustomerCompany, ProjectHeader.company_id == CustomerCompany.id, isouter=True
-        )
-
-        filters = []
-
-        if status:
-            filters.append(ProjectInvoice.status == status)
-
-        # 公司筛选
-        if company_id:
-            filters.append(ProjectHeader.company_id == company_id)
-        # 集团筛选（按项目所属公司的集团标签）
-        if group:
-            filters.append(CustomerCompany.group_name == group)
-        # 联系人筛选：用模糊匹配，和项目列表保持一致
-        # （contact 是自由文本，同一个人常有大小写/空格/后缀差异，精确匹配会漏单）
-        if contact:
-            filters.append(ProjectHeader.contact.ilike(f'%{contact}%'))
-        if payment_status:
-            if payment_status == 'outstanding':
-                # 未结清 = 未付款 + 部分付款，一次筛出所有还欠钱的发票
-                filters.append(ProjectInvoice.payment_status.in_(['unpaid', 'partial_paid']))
-                filters.append(ProjectInvoice.amount > 0)
-            else:
-                filters.append(ProjectInvoice.payment_status == payment_status)
-                # 兜底：unpaid 时排除零额壳子发票（amount=0 不应该出现在"待收款"清单里，
-                # 即便历史 payment_status 没被同步到 paid，列表也保持干净）
-                if payment_status == 'unpaid':
-                    filters.append(ProjectInvoice.amount > 0)
-        if invoice_type:
-            filters.append(ProjectInvoice.invoice_type == invoice_type)
-        if currency:
-            filters.append(ProjectInvoice.currency == currency)
-
-        # 日期筛选（优先级：start_date/end_date > month > date_range）
-        if start_date:
-            try:
-                sd = datetime.strptime(start_date, '%Y-%m-%d').date()
-                filters.append(ProjectInvoice.invoice_date >= sd)
-            except ValueError:
-                pass
-        if end_date:
-            try:
-                ed = datetime.strptime(end_date, '%Y-%m-%d').date()
-                filters.append(ProjectInvoice.invoice_date <= ed)
-            except ValueError:
-                pass
-
-        # 月份筛选：仅当起止日期都未填时生效
-        if (not start_date and not end_date) and month:
-            try:
-                year_str, month_str = month.split('-')
-                yr, mo = int(year_str), int(month_str)
-                m_start = date(yr, mo, 1)
-                m_end = date(yr + 1, 1, 1) - timedelta(days=1) if mo == 12 \
-                        else date(yr, mo + 1, 1) - timedelta(days=1)
-                filters.append(and_(ProjectInvoice.invoice_date >= m_start,
-                                    ProjectInvoice.invoice_date <= m_end))
-            except (ValueError, TypeError):
-                pass
-
-        if (not start_date and not end_date and not month) and date_range:
-            today = date.today()
-            if date_range == 'today':
-                filters.append(ProjectInvoice.invoice_date == today)
-            elif date_range == 'week':
-                start = today - timedelta(days=today.weekday())
-                end = start + timedelta(days=6)
-                filters.append(and_(ProjectInvoice.invoice_date >= start, ProjectInvoice.invoice_date <= end))
-            elif date_range == 'month':
-                start = today.replace(day=1)
-                if today.month == 12:
-                    end = today.replace(year=today.year + 1, month=1, day=1) - timedelta(days=1)
-                else:
-                    end = today.replace(month=today.month + 1, day=1) - timedelta(days=1)
-                filters.append(and_(ProjectInvoice.invoice_date >= start, ProjectInvoice.invoice_date <= end))
-            elif date_range == 'year':
-                start = today.replace(month=1, day=1)
-                end = today.replace(month=12, day=31)
-                filters.append(and_(ProjectInvoice.invoice_date >= start, ProjectInvoice.invoice_date <= end))
-        
-        if min_amount is not None and min_amount > 0:
-            filters.append(ProjectInvoice.amount >= float(min_amount))
-        if max_amount is not None and max_amount > 0:
-            filters.append(ProjectInvoice.amount <= float(max_amount))
-        
-        if keyword:
-            kw = f"%{keyword}%"
-            # 同时匹配项目当前归属公司名，避免发票快照 customer_company 过期导致漏搜
-            filters.append(or_(
-                ProjectInvoice.invoice_number.ilike(kw),
-                ProjectInvoice.customer_name.ilike(kw),
-                ProjectInvoice.customer_company.ilike(kw),
-                ProjectInvoice.remarks.ilike(kw),
-                ProjectHeader.hid.ilike(kw),
-                ProjectHeader.desc.ilike(kw),
-                CustomerCompany.company_name.ilike(kw)
-            ))
-
-        # 标签筛选
-        if tag:
-            filters.append(ProjectInvoice.tags.like(f'%"{tag}"%'))
-        
-        if filters:
-            query = query.filter(and_(*filters))
-        
-        # 排序
-        if sort_by == 'invoice_date':
-            order_col = ProjectInvoice.invoice_date
-        elif sort_by == 'amount':
-            order_col = ProjectInvoice.amount
-        elif sort_by == 'due_date':
-            order_col = ProjectInvoice.due_date
-        elif sort_by == 'created_at':
-            order_col = ProjectInvoice.created_at
-        else:
-            order_col = ProjectInvoice.invoice_date
-        
-        query = query.order_by(asc(order_col) if sort_order == 'asc' else desc(order_col))
+        query, current_filters = _build_invoice_list_query()
+        group = current_filters['group']
         
         # 分页
         pagination = query.paginate(page=page, per_page=per_page, error_out=False)
@@ -1548,26 +1639,7 @@ def invoice_list():
                              contacts=contacts,
                              all_tags=all_tags,
                              summary=summary,
-                             current_filters={
-                                 'status': status,
-                                 'payment_status': payment_status,
-                                 'invoice_type': invoice_type,
-                                 'currency': currency,
-                                 'company_id': company_id,
-                                 'group': group,
-                                 'contact': contact,
-                                 'date_range': date_range,
-                                 'start_date': start_date,
-                                 'end_date': end_date,
-                                 'month': month,
-                                 'min_amount': min_amount,
-                                 'max_amount': max_amount,
-                                 'keyword': keyword,
-                                 'tag': tag,
-                                 'sort_by': sort_by,
-                                 'sort_order': sort_order,
-                                 'per_page': per_page
-                             })
+                             current_filters={**current_filters, 'per_page': per_page})
                              
     except Exception as e:
         db.session.rollback()

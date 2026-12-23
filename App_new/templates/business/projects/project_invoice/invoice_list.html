@@ -252,6 +252,9 @@
                         <a href="{{ url_for('business_projects.project_invoice.invoice_list') }}" class="btn btn-outline-warning" title="重置">
                             <i class="fas fa-undo"></i>
                         </a>
+                        <button type="button" class="btn btn-outline-success" onclick="exportData()" title="下载Excel（当前筛选结果，含所有页）">
+                            <i class="fas fa-file-excel"></i> Excel
+                        </button>
                     </div>
                 </div>
             </div>
@@ -563,9 +566,11 @@
 
 {% block extra_js %}
 <script>
-function exportData(format) {
+// 按当前 URL 的筛选条件下载 Excel（后端不分页）
+function exportData() {
     const params = new URLSearchParams(window.location.search);
-    params.set('export', format);
+    params.delete('page');
+    params.delete('per_page');
     window.location.href = '{{ url_for("business_projects.project_invoice.export_invoices") }}?' + params.toString();
 }
 

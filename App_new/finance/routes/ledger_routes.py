@@ -1734,11 +1734,11 @@ def report_journal_entries():
 
 # ==================== 运营费用 Operating Expense ====================
 
-@ledger_blue.route('/operating-expenses')
-@login_required
-@staff_only
-def operating_expense_list():
-    """运营费用列表"""
+def _query_operating_expenses():
+    """按请求参数查询运营费用，列表页与导出共用
+
+    返回 (expenses, status, start_date, end_date)
+    """
     from App_new.finance.models.operating_expense import OperatingExpense
 
     status = request.args.get('status', '').strip()
@@ -1755,6 +1755,17 @@ def operating_expense_list():
         query = query.filter(OperatingExpense.expense_date <= datetime.strptime(end_date, '%Y-%m-%d').date())
 
     expenses = query.order_by(OperatingExpense.expense_date.desc(), OperatingExpense.id.desc()).all()
+    return expenses, status, start_date, end_date
+
+
+@ledger_blue.route('/operating-expenses')
+@login_required
+@staff_only
+def operating_expense_list():
+    """运营费用列表"""
+    from App_new.finance.models.operating_expense import OperatingExpense
+
+    expenses, status, start_date, end_date = _query_operating_expenses()
 
     # 统计
     stats = {
@@ -1776,6 +1787,61 @@ def operating_expense_list():
                            current_status=status,
                            start_date=start_date,
                            end_date=end_date)
+
+
+@ledger_blue.route('/operating-expenses/export')
+@login_required
+@staff_only
+def operating_expense_export():
+    """导出运营费用 Excel - 与列表页筛选一致"""
+    from App_new.utils.excel_export import send_table_as_excel
+
+    expenses = _query_operating_expenses()[0]
+
+    rows = []
+    totals = {}  # 币种 -> 金额（已取消的费用不计入合计）
+    for e in expenses:
+        rows.append([
+            e.expense_number,
+            e.expense_date,
+            e.expense_account.code if e.expense_account else '',
+            e.expense_account.name if e.expense_account else '',
+            e.description or '',
+            e.payee_name or '',
+            e.currency,
+            float(e.amount or 0),
+            e.payment_method_display,
+            f'{e.bank_account.code} {e.bank_account.name}' if e.bank_account else '',
+            e.payment_reference or '',
+            e.status_display,
+            e.remarks or '',
+        ])
+        if e.status != 'cancelled':
+            totals[e.currency] = totals.get(e.currency, 0) + (e.amount or 0)
+
+    # 不同币种不能相加，按币种各出一行合计
+    total_rows = [
+        ['Total 合计', None, '', '', '不含已取消 Excl. cancelled', '', cur, float(amount), '', '', '', '', '']
+        for cur, amount in sorted(totals.items())
+    ]
+    columns = [
+        ('费用单号 Expense No.', 24, None),
+        ('日期 Date', 13, 'yyyy-mm-dd'),
+        ('科目代码 Code', 16, None),
+        ('科目 Account', 30, None),
+        ('描述 Description', 42, None),
+        ('收款方 Payee', 26, None),
+        ('币种 Currency', 14, None),
+        ('金额 Amount', 15, '#,##0.00'),
+        ('付款方式 Method', 24, None),
+        ('付款账户 Bank Account', 30, None),
+        ('付款参考号 Reference', 24, None),
+        ('状态 Status', 18, None),
+        ('备注 Remarks', 40, None),
+    ]
+    return send_table_as_excel(
+        f'Operating_Expenses_{datetime.now():%Y%m%d_%H%M%S}.xlsx',
+        'Operating Expenses', columns, rows, total_rows)
 
 
 @ledger_blue.route('/operating-expenses/add', methods=['GET', 'POST'])

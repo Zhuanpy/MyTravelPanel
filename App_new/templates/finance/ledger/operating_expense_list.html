@@ -153,10 +153,14 @@
                 <label class="form-label">End Date 结束日期</label>
                 <input type="date" class="form-control" name="end_date" value="{{ end_date }}">
             </div>
-            <div class="col-md-2">
+            <div class="col-md-6">
                 <button type="submit" class="btn btn-primary">
                     <i class="fas fa-search"></i> Filter 筛选
                 </button>
+                <a href="{{ url_for('ledger_routes.operating_expense_export', status=current_status, start_date=start_date, end_date=end_date) }}"
+                   class="btn btn-success" title="下载当前筛选结果">
+                    <i class="fas fa-file-excel"></i> Download Excel 下载
+                </a>
             </div>
         </form>
     </div>
