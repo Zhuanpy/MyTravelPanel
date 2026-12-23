@@ -1886,11 +1886,11 @@ def operating_expense_add():
             return jsonify({'success': False, 'message': str(e)})
 
     # GET 请求 - 显示表单
-    # 获取运营费用科目 (6xxx) - 不包括项目成本科目 (5xxx)
+    # 获取运营费用科目 (6xxx/7xxx) - 不包括项目成本科目 (5xxx)
     expense_accounts = ChartOfAccount.query.filter(
         ChartOfAccount.account_type == 'expense',
         ChartOfAccount.is_active == True,
-        ChartOfAccount.code.like('6%')  # 只显示运营费用类 (6xxx)
+        db.or_(ChartOfAccount.code.like('6%'), ChartOfAccount.code.like('7%'))  # 与损益表「费用」口径一致
     ).order_by(ChartOfAccount.code).all()
 
     # 获取银行/现金科目
@@ -1956,11 +1956,11 @@ def operating_expense_edit(expense_id):
             logger.error(f"更新运营费用失败: {e}")
             return jsonify({'success': False, 'message': str(e)})
 
-    # GET 请求 - 获取运营费用科目 (6xxx)
+    # GET 请求 - 获取运营费用科目 (6xxx/7xxx)
     expense_accounts = ChartOfAccount.query.filter(
         ChartOfAccount.account_type == 'expense',
         ChartOfAccount.is_active == True,
-        ChartOfAccount.code.like('6%')  # 只显示运营费用类 (6xxx)
+        db.or_(ChartOfAccount.code.like('6%'), ChartOfAccount.code.like('7%'))  # 与损益表「费用」口径一致
     ).order_by(ChartOfAccount.code).all()
 
     bank_accounts = ChartOfAccount.query.filter(
