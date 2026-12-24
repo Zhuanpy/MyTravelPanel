@@ -508,18 +508,19 @@
     <!-- 客户信息和发票元信息 -->
     <div class="invoice-info-section">
         <div class="customer-info">
+            {# 个人客户（个人/CASH/CASH SALES）：只印联系人姓名，不印地址、电话和 Attn #}
+            {%- set _is_individual = invoice.header and invoice.header.company and invoice.header.company.is_individual -%}
             <table>
                 <tr>
                     <td style="width: 50px; vertical-align: top;"><strong>To</strong></td>
                     <td style="vertical-align: top;">:</td>
                     <td>
                         <strong>{{ customer_company_display or invoice.customer_company or invoice.customer_name or '-' }}</strong>
-                        {% if customer_company_address %}<br>{{ customer_company_address }}{% elif invoice.customer_address %}<br>{{ invoice.customer_address }}{% endif %}
+                        {% if customer_company_address %}<br>{{ customer_company_address }}{% elif invoice.customer_address and not _is_individual %}<br>{{ invoice.customer_address }}{% endif %}
                         {% if customer_company_phone %}<br>Tel: {{ customer_company_phone }}{% endif %}
                     </td>
                 </tr>
                 {# 个人客户 To 已是联系人本人，不显示 Attn；公司客户同名时也不重复 #}
-                {%- set _is_individual = invoice.header and invoice.header.company and invoice.header.company.is_individual -%}
                 {%- set _to_name = customer_company_display or invoice.customer_company or invoice.customer_name or '' -%}
                 {%- set _attn_name = project_contact or invoice.customer_name or '' -%}
                 {% if not _is_individual and _attn_name and _attn_name|trim|upper != _to_name|trim|upper %}

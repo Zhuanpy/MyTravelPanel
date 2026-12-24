@@ -291,8 +291,9 @@ def invoice_detail(invoice_id):
             customer_company_display = header.contact if header.contact else project_leader_name
         else:
             customer_company_display = company_name
-        customer_company_address = header.company.address
-        customer_company_phone = header.company.contact_phone
+            # 地址和电话只对真正的公司显示，个人客户不印
+            customer_company_address = header.company.address
+            customer_company_phone = header.company.contact_phone
     elif header:
         # 没有公司，使用 leader 姓名作为公司显示
         customer_company_display = project_leader_name

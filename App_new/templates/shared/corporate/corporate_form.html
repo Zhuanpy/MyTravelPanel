@@ -124,7 +124,7 @@
 
                         <div class="visa-form-group">
                             <label class="visa-form-label">
-                                {{ form.contact_phone.label.text }} <span style="color: #ef4444;">*</span>
+                                {{ form.contact_phone.label.text }} <span class="company-only-required" style="color: #ef4444;">*</span>
                             </label>
                             {{ form.contact_phone(class="visa-form-control", placeholder="联系电话") }}
                             {% if form.contact_phone.errors %}
@@ -138,7 +138,7 @@
 
                         <div class="visa-form-group">
                             <label class="visa-form-label">
-                                {{ form.address.label.text }} <span style="color: #ef4444;">*</span>
+                                {{ form.address.label.text }} <span class="company-only-required" style="color: #ef4444;">*</span>
                             </label>
                             {{ form.address(class="visa-form-control", placeholder="公司地址") }}
                             {% if form.address.errors %}
@@ -384,6 +384,22 @@ function toggleSupplierFields() {
         el.style.display = showCustomer ? '' : 'none';
     });
 }
+
+// 个人客户的占位公司（个人 / CASH / CASH SALES 等）不要求填电话和地址
+document.addEventListener('DOMContentLoaded', function() {
+    const individualNames = {{ form.individual_names|tojson }};
+    const nameInput = document.getElementById('company_name');
+    function syncRequired() {
+        const required = !individualNames.includes(nameInput.value.trim().toLowerCase());
+        document.getElementById('contact_phone').required = required;
+        document.getElementById('address').required = required;
+        document.querySelectorAll('.company-only-required').forEach(function(el) {
+            el.style.display = required ? '' : 'none';
+        });
+    }
+    nameInput.addEventListener('input', syncRequired);
+    syncRequired();
+});
 
 // 页面加载时初始化
 document.addEventListener('DOMContentLoaded', function() {

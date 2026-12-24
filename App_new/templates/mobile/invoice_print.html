@@ -94,7 +94,7 @@
         <div class="inv-info-left">
             <table>
                 <tr><td><strong>To</strong></td><td>:</td><td><strong>{{ customer_company_display or invoice.customer_name or '-' }}</strong></td></tr>
-                {% if invoice.customer_address %}
+                {% if invoice.customer_address and not (invoice.header and invoice.header.company and invoice.header.company.is_individual) %}
                 <tr><td></td><td></td><td>{{ invoice.customer_address }}</td></tr>
                 {% endif %}
                 {% if customer_display %}

@@ -575,7 +575,7 @@ def print_statement(project_id):
                 customer_company_display = header.contact if header.contact else leader_name
             else:
                 customer_company_display = company_name
-            customer_company_address = header.company.address
+                customer_company_address = header.company.address
 
         # 计算总金额
         total_amount = sum(float(ref.selling_price or 0) for ref in refs)

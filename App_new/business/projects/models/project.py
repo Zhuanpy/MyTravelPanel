@@ -62,7 +62,12 @@ class CustomerCompany(db.Model):
     @property
     def is_individual(self):
         """是否为个人客户的占位公司（个人 / CASH / CASH SALES 等）"""
-        return (self.company_name or '').strip().lower() in self.INDIVIDUAL_NAMES
+        return self.is_individual_name(self.company_name)
+
+    @classmethod
+    def is_individual_name(cls, name):
+        """公司名是否为个人客户的占位名（不区分大小写）"""
+        return (name or '').strip().lower() in cls.INDIVIDUAL_NAMES
     
     def increment_click_count(self):
         """增加点击次数"""

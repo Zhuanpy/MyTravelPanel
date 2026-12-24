@@ -1,8 +1,20 @@
 from flask_wtf import FlaskForm
 from wtforms import StringField, TextAreaField, SelectField, DecimalField, SubmitField, DateField
-from wtforms.validators import DataRequired, Length, Optional, NumberRange
+from wtforms.validators import DataRequired, Length, Optional, NumberRange, StopValidation
 import re
 from datetime import date
+from App_new.business.projects.models.project import CustomerCompany
+
+
+def required_unless_individual(message):
+    """必填验证：个人客户的占位公司（个人 / CASH / CASH SALES 等）可留空"""
+    def _validate(form, field):
+        if (field.data or '').strip():
+            return
+        if not CustomerCompany.is_individual_name(form.company_name.data):
+            raise StopValidation(message)
+    return _validate
+
 
 def validate_email_with_special_values(form, field):
     """自定义邮箱验证器，允许特殊值如N/A、NONE等"""
@@ -24,6 +36,9 @@ def validate_email_with_special_values(form, field):
 
 class CustomerCompanyForm(FlaskForm):
     """客户公司表单"""
+    # 供模板 JS 判断：这些公司名不要求填电话和地址
+    individual_names = CustomerCompany.INDIVIDUAL_NAMES
+
     company_name = StringField('公司名称', [
         DataRequired(message='公司名称不能为空'),
         Length(max=100, message='公司名称不能超过100个字符')
@@ -38,7 +53,7 @@ class CustomerCompanyForm(FlaskForm):
     ])
     
     contact_phone = StringField('联系电话', [
-        DataRequired(message='联系电话不能为空'),
+        required_unless_individual('联系电话不能为空'),
         Length(max=20, message='联系电话不能超过20个字符')
     ])
 
@@ -48,7 +63,7 @@ class CustomerCompanyForm(FlaskForm):
     ])
 
     address = StringField('公司地址', [
-        DataRequired(message='公司地址不能为空'),
+        required_unless_individual('公司地址不能为空'),
         Length(max=500, message='地址不能超过500个字符')
     ])
     
