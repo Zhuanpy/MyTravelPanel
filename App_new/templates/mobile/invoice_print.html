@@ -97,7 +97,9 @@
                 {% if invoice.customer_address %}
                 <tr><td></td><td></td><td>{{ invoice.customer_address }}</td></tr>
                 {% endif %}
-                <tr><td><strong>Attn</strong></td><td>:</td><td>{{ customer_display or '-' }}</td></tr>
+                {% if customer_display %}
+                <tr><td><strong>Attn</strong></td><td>:</td><td>{{ customer_display }}</td></tr>
+                {% endif %}
             </table>
         </div>
         <div class="inv-info-right">

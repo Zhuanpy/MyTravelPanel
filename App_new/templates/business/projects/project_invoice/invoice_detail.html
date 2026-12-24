@@ -518,10 +518,11 @@
                         {% if customer_company_phone %}<br>Tel: {{ customer_company_phone }}{% endif %}
                     </td>
                 </tr>
-                {# 收件人与客户是同一人（个人客户）时不重复显示 Attn #}
+                {# 个人客户 To 已是联系人本人，不显示 Attn；公司客户同名时也不重复 #}
+                {%- set _is_individual = invoice.header and invoice.header.company and invoice.header.company.is_individual -%}
                 {%- set _to_name = customer_company_display or invoice.customer_company or invoice.customer_name or '' -%}
                 {%- set _attn_name = project_contact or invoice.customer_name or '' -%}
-                {% if _attn_name and _attn_name|trim|upper != _to_name|trim|upper %}
+                {% if not _is_individual and _attn_name and _attn_name|trim|upper != _to_name|trim|upper %}
                 <tr><td colspan="3" style="height: 6px;"></td></tr>
                 <tr>
                     <td><strong>Attn</strong></td>

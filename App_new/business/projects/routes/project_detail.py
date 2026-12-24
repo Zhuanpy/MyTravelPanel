@@ -571,7 +571,7 @@ def print_statement(project_id):
         customer_company_address = None
         if header.company:
             company_name = header.company.company_name
-            if company_name and company_name.lower() in ['个人', 'cash', '现金']:
+            if header.company.is_individual:
                 customer_company_display = header.contact if header.contact else leader_name
             else:
                 customer_company_display = company_name
@@ -856,7 +856,7 @@ def _replace_email_vars(text, header, invoice=None):
 
         if header.company:
             cname = header.company.company_name or ''
-            if cname.lower() in ['个人', 'cash', '现金']:
+            if header.company.is_individual:
                 company_display = contact or leader_name
             else:
                 company_display = cname

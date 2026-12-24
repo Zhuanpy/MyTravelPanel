@@ -1626,6 +1626,10 @@ def invoice_pdf(invoice_id):
         customer_company_display = header.company.company_name
     if header and header.contact:
         customer_display = header.contact
+    # 个人客户（个人/CASH/CASH SALES）：To 直接显示联系人，不再显示 Attn
+    if header and header.company and header.company.is_individual:
+        customer_company_display = customer_display
+        customer_display = ''
 
     # 收款记录
     payment_method_en = {

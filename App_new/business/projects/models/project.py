@@ -53,8 +53,16 @@ class CustomerCompany(db.Model):
     # 供应商类型关联
     supplier_type = db.relationship('BusinessType', foreign_keys=[supplier_type_id])
 
+    # 个人客户的占位公司名（小写）：不是真公司，对客单据应显示联系人姓名
+    INDIVIDUAL_NAMES = ('个人', 'cash', '现金', 'cash sales')
+
     def __repr__(self):
         return f'<CustomerCompany {self.company_name}>'
+
+    @property
+    def is_individual(self):
+        """是否为个人客户的占位公司（个人 / CASH / CASH SALES 等）"""
+        return (self.company_name or '').strip().lower() in self.INDIVIDUAL_NAMES
     
     def increment_click_count(self):
         """增加点击次数"""

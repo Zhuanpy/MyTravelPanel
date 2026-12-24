@@ -284,8 +284,8 @@ def invoice_detail(invoice_id):
 
     if header and header.company:
         company_name = header.company.company_name
-        # 检查是否是个人客户（公司名为"个人"或"cash"）
-        if company_name and company_name.lower() in ['个人', 'cash', '现金']:
+        # 检查是否是个人客户（公司名为"个人"、"CASH"、"CASH SALES" 等占位名）
+        if header.company.is_individual:
             # 个人客户：公司显示为项目联系人（付款人），客户名称显示为 leader（实际客户）
             # 公司字段显示联系人（通常是付款/联系人）
             customer_company_display = header.contact if header.contact else project_leader_name

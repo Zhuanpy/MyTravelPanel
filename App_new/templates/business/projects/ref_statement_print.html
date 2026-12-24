@@ -231,10 +231,11 @@
                             {% if customer_company_address %}<br>{{ customer_company_address }}{% endif %}
                         </td>
                     </tr>
-                    {# 收件人与 Attn 是同一人（个人客户）时不重复显示，同发票 #}
+                    {# 个人客户 To 已是联系人本人，不显示 Attn；同发票 #}
+                    {%- set _is_individual = header.company and header.company.is_individual -%}
                     {%- set _to_name = customer_company_display or header.contact or '' -%}
                     {%- set _attn_name = project_contact or leader_name or '' -%}
-                    {% if _attn_name and _attn_name|trim|upper != _to_name|trim|upper %}
+                    {% if not _is_individual and _attn_name and _attn_name|trim|upper != _to_name|trim|upper %}
                     <tr><td colspan="3" style="height: 6px;"></td></tr>
                     <tr>
                         <td><strong>Attn</strong></td>

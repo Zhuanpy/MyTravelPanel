@@ -669,8 +669,12 @@ function printReceipt(data) {
     document.getElementById('print-receipt-number').textContent = receiptNumber;
     document.getElementById('print-invoice-no').textContent = invoiceNumbers || '-';
     // 付款方：有公司则公司为主体、姓名作 Attn 副行；无公司则直接用姓名作主体，避免出现 "-"
-    const _payerCompany = (payerCompany || '').trim();
+    // 个人客户的占位公司（与 CustomerCompany.INDIVIDUAL_NAMES 同口径）不印在收据上，直接用姓名
+    const _isPlaceholder = function(name) {
+        return ['个人', 'CASH', '现金', 'CASH SALES'].indexOf((name || '').trim().toUpperCase()) >= 0;
+    };
     const _payerName = (payerName || '').trim();
+    const _payerCompany = (_payerName && _isPlaceholder(payerCompany)) ? '' : (payerCompany || '').trim();
     if (_payerCompany) {
         document.getElementById('print-payer-company').textContent = _payerCompany;
         document.getElementById('print-payer-name').textContent = _payerName ? 'Attn: ' + _payerName : '';
@@ -703,9 +707,7 @@ function printReceipt(data) {
     // 客户与付款方同名时不重复显示 Customer 行
     const _shownPayer = (_payerCompany || _payerName).toUpperCase();
     const _customer = (document.getElementById('print-customer-name').textContent || '').trim().toUpperCase();
-    // 个人客户的占位公司（个人/cash/现金，与发票路由同口径）不印在收据上
-    const _placeholder = ['个人', 'CASH', '现金'].indexOf(_customer) >= 0;
-    const _hideCustomer = !_customer || _customer === '-' || _placeholder || _customer === _shownPayer;
+    const _hideCustomer = !_customer || _customer === '-' || _isPlaceholder(_customer) || _customer === _shownPayer;
     document.querySelectorAll('#printReceipt .print-customer-row').forEach(function(tr) {
         tr.style.display = _hideCustomer ? 'none' : '';
     });

@@ -40,9 +40,6 @@ def _ref_suppliers(header):
         for name, nums in sorted(grouped.items())
     ]
 
-# 个人/现金类客户的公司名（这类客户退款退给个人，而非公司）
-_INDIVIDUAL_COMPANY_NAMES = ('个人', 'cash', '现金', 'cash sales')
-
 
 def customer_display_name(header):
     """退款收款方显示名：
@@ -51,7 +48,7 @@ def customer_display_name(header):
     """
     if header and header.company:
         cname = (header.company.company_name or '').strip()
-        if cname and cname.lower() not in _INDIVIDUAL_COMPANY_NAMES:
+        if cname and not header.company.is_individual:
             return cname
     if header:
         return (header.contact or getattr(header, 'leader_name', None) or '个人')
