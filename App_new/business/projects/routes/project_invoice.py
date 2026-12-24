@@ -1562,12 +1562,21 @@ def invoice_list():
         ]
 
         # 计算汇总数据：基于整个筛选集（所有页），不仅当前页
-        summary_row = query.with_entities(
-            func.coalesce(func.sum(ProjectInvoice.amount), 0).label('total_gross'),
-            func.coalesce(func.sum(ProjectInvoice.paid_amount), 0).label('total_paid')
-        ).order_by(None).first()
-        total_gross_all = float(summary_row.total_gross or 0) if summary_row else 0
-        total_paid_all = float(summary_row.total_paid or 0) if summary_row else 0
+        # 按币种分组，供表格底部合计行使用（不同币种不能相加）
+        currency_totals = [{
+            'currency': row.currency,
+            'count': row.invoice_count,
+            'amount': float(row.total_gross or 0),
+            'paid': float(row.total_paid or 0),
+            'balance': float((row.total_gross or 0) - (row.total_paid or 0)),
+        } for row in query.with_entities(
+            ProjectInvoice.currency.label('currency'),
+            func.count(ProjectInvoice.id).label('invoice_count'),
+            func.sum(ProjectInvoice.amount).label('total_gross'),
+            func.sum(ProjectInvoice.paid_amount).label('total_paid')
+        ).order_by(None).group_by(ProjectInvoice.currency).order_by(ProjectInvoice.currency).all()]
+        total_gross_all = sum(t['amount'] for t in currency_totals)
+        total_paid_all = sum(t['paid'] for t in currency_totals)
         summary = {
             'total_gross': total_gross_all,
             'total_tax': 0,
@@ -1606,12 +1615,19 @@ def invoice_list():
             company_q = company_q.filter(CustomerCompany.group_name == group)
         companies = company_q.order_by(func.lower(CustomerCompany.company_name)).all()
 
-        # 获取联系人列表（去重，按名称排序）
+        # 获取联系人列表：contact 是手工录入，去掉首尾空格后按不区分大小写去重，
+        # 排序时忽略开头的符号和多余空格（筛选是模糊匹配，去空格不影响结果）
         contact_rows = db.session.query(ProjectHeader.contact).filter(
             ProjectHeader.contact.isnot(None),
             ProjectHeader.contact != ''
-        ).distinct().order_by(ProjectHeader.contact).all()
-        contacts = [row[0] for row in contact_rows if row[0]]
+        ).distinct().all()
+        contact_map = {}
+        for (name,) in contact_rows:
+            name = name.strip()
+            if name:
+                contact_map.setdefault(name.casefold(), name)
+        contacts = sorted(contact_map.values(),
+                          key=lambda n: ' '.join(n.casefold().split()).lstrip('@-_. '))
 
         # 获取所有已使用的标签
         all_tags_rows = db.session.query(ProjectInvoice.tags).filter(
@@ -1640,6 +1656,7 @@ def invoice_list():
                              contacts=contacts,
                              all_tags=all_tags,
                              summary=summary,
+                             currency_totals=currency_totals,
                              current_filters={**current_filters, 'per_page': per_page})
                              
     except Exception as e:

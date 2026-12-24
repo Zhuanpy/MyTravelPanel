@@ -185,6 +185,7 @@
     <div class="search-section">
         <form method="get">
             <div class="row align-items-center g-2">
+                {# 第一行：查谁 #}
                 <div class="col-auto">
                     <select name="group" class="form-select form-select-sm" style="width: 140px;" title="集团（按客户公司的集团标签）"
                             onchange="this.form.company_id.value=''; this.form.submit();">
@@ -213,6 +214,13 @@
                         {% endfor %}
                     </datalist>
                 </div>
+                <div class="col">
+                    <input type="text" name="keyword" class="form-control form-control-sm"
+                           value="{{ current_filters.keyword or '' }}" placeholder="发票号/项目号/客户">
+                </div>
+            </div>
+            {# 第二行：状态、日期 + 操作按钮 #}
+            <div class="row align-items-center g-2 mt-1">
                 <div class="col-auto">
                     <select name="payment_status" class="form-select form-select-sm" style="width: 145px;" title="付款状态">
                         {% for value, label in payment_statuses %}
@@ -239,10 +247,6 @@
                         <input type="date" name="end_date" class="form-control form-control-sm"
                                value="{{ current_filters.end_date or '' }}">
                     </div>
-                </div>
-                <div class="col-auto">
-                    <input type="text" name="keyword" class="form-control form-control-sm" style="width: 180px;"
-                           value="{{ current_filters.keyword or '' }}" placeholder="发票号/项目号/客户">
                 </div>
                 <div class="col text-end">
                     <div class="btn-group btn-group-sm" role="group">
@@ -351,6 +355,22 @@
                     </tr>
                     {% endfor %}
                 </tbody>
+                {% if currency_totals %}
+                <!-- 合计：当前筛选条件下的全部发票（含所有页），按币种分行 -->
+                <tfoot class="table-light fw-bold" style="border-top: 2px solid #cbd5e1;">
+                    {% for t in currency_totals %}
+                    <tr>
+                        <td colspan="6" class="text-end">
+                            筛选合计 Total（{{ t.count }} 张{% if pagination.pages > 1 %}，含所有页{% endif %}）
+                        </td>
+                        <td class="amount-cell" style="white-space: nowrap;">{{ t.currency }} {{ "{:,.2f}".format(t.amount) }}</td>
+                        <td class="amount-cell" style="white-space: nowrap;"><span class="amount-paid">{{ "{:,.2f}".format(t.paid) }}</span></td>
+                        <td class="amount-cell" style="white-space: nowrap;"><span class="{{ 'amount-unpaid' if t.balance > 0 else 'text-success' }}">{{ "{:,.2f}".format(t.balance) }}</span></td>
+                        <td colspan="2"></td>
+                    </tr>
+                    {% endfor %}
+                </tfoot>
+                {% endif %}
             </table>
         </div>
 
