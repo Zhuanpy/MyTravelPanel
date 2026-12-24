@@ -287,7 +287,6 @@
                         <th>已付 Paid</th>
                         <th>余额 Balance</th>
                         <th>状态 Status</th>
-                        <th>操作</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -335,16 +334,10 @@
                                 {{ invoice.payment_status_display }}
                             </span>
                         </td>
-                        <td>
-                            <a href="{{ url_for('business_projects.project_invoice.invoice_detail', invoice_id=invoice.id) }}"
-                               class="btn btn-sm btn-outline-primary" title="查看">
-                                <i class="fas fa-eye"></i>
-                            </a>
-                        </td>
                     </tr>
                     {% else %}
                     <tr>
-                        <td colspan="11" class="text-center py-4 text-muted">
+                        <td colspan="10" class="text-center py-4 text-muted">
                             <i class="fas fa-inbox fa-2x mb-2"></i>
                             <p class="mb-0">暂无发票数据 No invoices found</p>
                         </td>
@@ -362,7 +355,7 @@
                         <td class="amount-cell" style="white-space: nowrap;">{{ t.currency }} {{ "{:,.2f}".format(t.amount) }}</td>
                         <td class="amount-cell" style="white-space: nowrap;"><span class="amount-paid">{{ "{:,.2f}".format(t.paid) }}</span></td>
                         <td class="amount-cell" style="white-space: nowrap;"><span class="{{ 'amount-unpaid' if t.balance > 0 else 'text-success' }}">{{ "{:,.2f}".format(t.balance) }}</span></td>
-                        <td colspan="2"></td>
+                        <td></td>
                     </tr>
                     {% endfor %}
                 </tfoot>
