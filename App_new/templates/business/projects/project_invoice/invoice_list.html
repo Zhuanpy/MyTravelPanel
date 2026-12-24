@@ -184,10 +184,9 @@
     <!-- 筛选栏 -->
     <div class="search-section">
         <form method="get">
-            <div class="row align-items-center g-2">
-                {# 第一行：查谁 #}
+            <div class="row align-items-center g-1">
                 <div class="col-auto">
-                    <select name="group" class="form-select form-select-sm" style="width: 140px;" title="集团（按客户公司的集团标签）"
+                    <select name="group" class="form-select form-select-sm" style="width: 100px;" title="集团（按客户公司的集团标签）"
                             onchange="this.form.company_id.value=''; this.form.submit();">
                         <option value="">全部集团</option>
                         {% for g in groups %}
@@ -196,7 +195,7 @@
                     </select>
                 </div>
                 <div class="col-auto">
-                    <select name="company_id" class="form-select form-select-sm" style="width: 180px;" title="客户公司">
+                    <select name="company_id" class="form-select form-select-sm" style="width: 135px;" title="客户公司">
                         <option value="">全部客户</option>
                         {% for company in companies %}
                         <option value="{{ company.id }}" {% if current_filters.company_id == company.id %}selected{% endif %}>
@@ -206,7 +205,7 @@
                     </select>
                 </div>
                 <div class="col-auto">
-                    <input list="contactOptions" name="contact" class="form-control form-control-sm" style="width: 150px;"
+                    <input list="contactOptions" name="contact" class="form-control form-control-sm" style="width: 105px;"
                            value="{{ current_filters.contact or '' }}" placeholder="联系人" title="项目联系人（可输入或选择）" autocomplete="off">
                     <datalist id="contactOptions">
                         {% for c in contacts %}
@@ -214,15 +213,12 @@
                         {% endfor %}
                     </datalist>
                 </div>
-                <div class="col">
-                    <input type="text" name="keyword" class="form-control form-control-sm"
+                <div class="col-auto">
+                    <input type="text" name="keyword" class="form-control form-control-sm" style="width: 135px;"
                            value="{{ current_filters.keyword or '' }}" placeholder="发票号/项目号/客户">
                 </div>
-            </div>
-            {# 第二行：状态、日期 + 操作按钮 #}
-            <div class="row align-items-center g-2 mt-1">
                 <div class="col-auto">
-                    <select name="payment_status" class="form-select form-select-sm" style="width: 145px;" title="付款状态">
+                    <select name="payment_status" class="form-select form-select-sm" style="width: 130px;" title="付款状态">
                         {% for value, label in payment_statuses %}
                         <option value="{{ value }}" {% if current_filters.payment_status == value %}selected{% endif %}>{{ label }}</option>
                         {% endfor %}
@@ -236,11 +232,11 @@
                     </select>
                 </div>
                 <div class="col-auto">
-                    <input type="month" name="month" class="form-control form-control-sm" style="width: 140px;"
+                    <input type="month" name="month" class="form-control form-control-sm" style="width: 120px;"
                            value="{{ current_filters.month or '' }}" title="按月份筛选（起止日期任一填写时此项忽略）">
                 </div>
                 <div class="col-auto">
-                    <div class="input-group input-group-sm" style="width: 260px;" title="发票日期区间（优先于月份）">
+                    <div class="input-group input-group-sm" style="width: 245px;" title="发票日期区间（优先于月份）">
                         <input type="date" name="start_date" class="form-control form-control-sm"
                                value="{{ current_filters.start_date or '' }}">
                         <span class="input-group-text px-1">~</span>
