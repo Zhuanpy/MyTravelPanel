@@ -1112,6 +1112,12 @@ document.addEventListener('DOMContentLoaded', function() {
             const recordDate = s.record_date || s.eo_date || '';
             const recordAmount = s.record_amount || s.pay_amount || s.eo_amount || 0;
 
+            // 匹配差额 = 银行支出 - 支出记录（正数：银行多付；负数：银行少付）
+            const diffCents = Math.round((parseFloat(s.transaction_amount || 0) - parseFloat(recordAmount)) * 100);
+            const diffHtml = diffCents === 0
+                ? '<span class="text-success fw-bold">0.00</span>'
+                : `<span class="badge bg-warning text-dark" style="font-size:12px;">${diffCents > 0 ? '+' : '-'}${formatAmount(Math.abs(diffCents) / 100)}</span>`;
+
             // 类型标签
             let typeLabel = 'EO记录';
             let typeBadge = '';
@@ -1161,6 +1167,10 @@ document.addEventListener('DOMContentLoaded', function() {
                                     ${s.supplier_name ? `<span class="text-muted ms-2">${escapeHtml(s.supplier_name)}</span>` : ''}
                                     ${s.project_number && s.header_id ? `<a href="/projects/detail/${s.header_id}" target="_blank" class="text-info ms-2">${s.project_number}<i class="fas fa-external-link-alt fa-xs ms-1"></i></a>` : (s.project_number ? `<span class="text-info ms-2">${s.project_number}</span>` : '')}
                                     ${s.eo_count ? `<span class="text-muted ms-2">含${s.eo_count}个EO</span>` : ''}
+                                </div>
+                                <div class="mt-1" title="银行支出金额 - 支出记录金额">
+                                    <span class="text-muted">匹配差额</span>
+                                    <span class="ms-1">${diffHtml}</span>
                                 </div>
                             </div>
                         </div>
