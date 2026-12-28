@@ -118,7 +118,7 @@
         const list = [];
         const p = row.preview, m = row.info;
         if (p && p.action === 'renamed') list.push(`服务器上的名称：${p.current_name}`);
-        if (p && p.current_status) list.push(`保留服务器状态：${STATUS[p.current_status] || p.current_status}`);
+        if (p && p.current_status && !$('packageStatus').checked) list.push(`保留服务器状态：${STATUS[p.current_status] || p.current_status}`);
         if (p && p.current_updated_at && m && m.source_updated_at && p.current_updated_at > m.source_updated_at) {
             list.push(`⚠ 服务器版本更新时间较晚（${p.current_updated_at.slice(0, 16)} UTC），覆盖会丢掉那边的修改`);
         }
@@ -259,6 +259,7 @@
             const form = new FormData();
             form.append('file', row.blob, 'package.zip');
             if (row.preview.action === 'renamed' && row.choice === 'code') form.append('match', 'code');
+            if ($('packageStatus').checked) form.append('sync_status', '1');
             try {
                 const data = await send(config.importUrl, {method: 'POST', headers: {'Accept': 'application/json'}, body: form});
                 row.state = 'done';
@@ -292,6 +293,7 @@
                 }
                 render();
             });
+            $('packageStatus').addEventListener('change', render);
             window.addEventListener('beforeunload', e => { if (busy) e.preventDefault(); });
         },
         open() {

@@ -1,0 +1,38 @@
+{# 导入旅游产品包弹窗：旅游产品列表和产品中心共用，用 ProductPackage.open() 打开 #}
+<div id="packageModal" style="display:none; position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(0,0,0,0.5); z-index:9998; justify-content:center; align-items:center;">
+    <div style="background:white; border-radius:12px; padding:1.5rem 2rem; max-width:900px; width:94%; max-height:92vh; display:flex; flex-direction:column; box-shadow:0 8px 30px rgba(0,0,0,0.2);">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
+            <h3 style="margin:0; font-size:1.15rem;"><i class="fas fa-file-archive" style="color:#3b82f6;"></i> 导入产品包</h3>
+            <button type="button" onclick="ProductPackage.close()" style="background:none; border:none; font-size:1.5rem; cursor:pointer; color:#9ca3af; line-height:1;">&times;</button>
+        </div>
+        <div style="background:#f0f9ff; border-left:4px solid #0ea5e9; padding:0.6rem 1rem; border-radius:4px; margin-bottom:1rem; font-size:0.85rem; color:#0c4a6e;">
+            上传「导出产品」「批量打包下载」或编辑页「打包下载」得到的 zip。选好文件后先列出每个产品的处理方式，确认后才导入：<br>
+            • 编号已存在 → 覆盖更新，行程和价格方案整份替换，<strong>上架状态不变</strong><br>
+            • 编号不存在 → 新建为<strong>草稿</strong>，确认后再上架
+        </div>
+        <label style="display:block; border:2px dashed #d1d5db; border-radius:8px; padding:1rem; text-align:center; margin-bottom:0.75rem; cursor:pointer; color:#6b7280;">
+            <i class="fas fa-cloud-upload-alt" style="font-size:1.4rem; color:#9ca3af;"></i>
+            <span id="packageLabel"></span>
+            <input type="file" id="packageUpload" accept=".zip" style="display:none;">
+        </label>
+        <div id="packagePreview" style="display:none; overflow:auto; flex:1; min-height:0; border:1px solid #e2e8f0; border-radius:8px;"></div>
+        <label style="font-size:0.85rem; margin-top:0.75rem;">
+            <input type="checkbox" id="packageStatus"> 上架/下架状态也按产品包里的（不勾选：已有产品状态不变，新建的是草稿）
+        </label>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; margin-top:1rem;">
+            <span id="packageSummary" style="font-size:0.85rem; color:#475569;"></span>
+            <span style="display:flex; gap:0.5rem; flex-shrink:0;">
+                <button type="button" id="packageCloseBtn" onclick="ProductPackage.close()" class="visa-btn visa-btn-secondary" style="font-size:0.85rem;">取消</button>
+                <button type="button" id="packageSubmitBtn" class="visa-btn visa-btn-primary" style="font-size:0.85rem;" disabled>确认导入</button>
+            </span>
+        </div>
+    </div>
+</div>
+<script src="{{ url_for('static', filename='js/product_package.js') }}?v=2"></script>
+<script>
+document.addEventListener('DOMContentLoaded', () => ProductPackage.init({
+    previewUrl: "{{ url_for('tour_products.preview_product_packages') }}",
+    importUrl: "{{ url_for('tour_products.import_product_package') }}",
+    maxBytes: {{ config.MAX_CONTENT_LENGTH or 16777216 }}
+}));
+</script>

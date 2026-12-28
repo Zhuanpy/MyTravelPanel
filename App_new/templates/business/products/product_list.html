@@ -168,13 +168,14 @@
                         onclick="confirmBulkDelete()">
                     <i class="fas fa-trash-alt me-1"></i> 删除选中 (<span id="bulkSelectedCount">0</span>)
                 </button>
-                {% if cruise %}
+                {% if current_category %}
                 <button type="button" id="packageExport" class="btn btn-outline-primary btn-sm"
-                        data-url="{{ url_for('products.cruise_export') }}"
+                        data-url="{{ url_for('products.package_export') }}" data-category="{{ current_category }}"
                         title="勾选了产品就只导出勾选的，否则导出当前筛选出来的全部">
                     <i class="fas fa-download me-1"></i> 导出产品
                 </button>
-                <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#packageModal">
+                <button type="button" class="btn btn-outline-primary btn-sm"
+                        {% if current_category == 'tour' %}onclick="ProductPackage.open()"{% else %}data-bs-toggle="modal" data-bs-target="#packageModal"{% endif %}>
                     <i class="fas fa-upload me-1"></i> 导入产品
                 </button>
                 {% endif %}
@@ -384,9 +385,11 @@
     </div>
 </div>
 
-{% if cruise %}
+{% if current_category == 'tour' %}
+{% include 'business/tour/products/_package_modal.html' %}
+{% elif current_category %}
 <!-- 导入产品包 -->
-<div class="modal fade" id="packageModal" tabindex="-1" data-url="{{ url_for('products.cruise_import_package') }}">
+<div class="modal fade" id="packageModal" tabindex="-1" data-url="{{ url_for('products.package_import') }}" data-category="{{ current_category }}">
     <div class="modal-dialog modal-lg">
         <div class="modal-content">
             <div class="modal-header">
@@ -399,14 +402,14 @@
                 <div id="packageMessage" class="mt-3"></div>
                 <div id="packagePreview" class="mt-3" hidden>
                     <table class="table table-sm mb-2">
-                        <thead class="table-light"><tr><th>产品</th><th>航期</th><th>图片</th><th>导入方式</th></tr></thead>
+                        <thead class="table-light"><tr><th>产品</th><th>内容</th><th>图片</th><th>导入方式</th></tr></thead>
                         <tbody></tbody>
                     </table>
                     <div class="form-check">
                         <input type="checkbox" class="form-check-input" id="packageStatus">
                         <label class="form-check-label" for="packageStatus">上架/下架状态也按产品包里的</label>
                     </div>
-                    <div class="form-text">不勾选时，已有产品保持现在的状态，新建的产品是草稿。更新会覆盖名称、价格、利润、航期和行程。</div>
+                    <div class="form-text">不勾选时，已有产品保持现在的状态，新建的产品是草稿。更新会用产品包里的内容覆盖；包里没有的图片等资料，保留原有的。</div>
                 </div>
             </div>
             <div class="modal-footer">
@@ -416,7 +419,9 @@
         </div>
     </div>
 </div>
-<script src="{{ url_for('static', filename='js/cruise_package.js') }}"></script>
+{% endif %}
+{% if current_category %}
+<script src="{{ url_for('static', filename='js/unified_package.js') }}"></script>
 {% endif %}
 
 <!-- 批量删除确认模态框 -->

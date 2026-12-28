@@ -2872,6 +2872,7 @@ def _build_product_package(product):
         data['city_name'] = product.city_name
         data['country_name'] = product.city.country_name if product.city else None
         data['supplier_name'] = product.supplier.company_name if product.supplier else None
+        data['product_status'] = product.product_status
 
         data['cover_image'] = pack(product.cover_image)
         try:
@@ -2935,8 +2936,6 @@ def export_product_package(product_id):
 @staff_only
 def export_product_bundle():
     """批量下载产品包 ?ids=1,2,3：每个产品一个子包，合成一个 zip"""
-    import zipfile
-
     try:
         ids = list(dict.fromkeys(int(x) for x in request.args.get('ids', '').split(',') if x.strip()))
     except ValueError:
@@ -2945,12 +2944,18 @@ def export_product_bundle():
     if not by_id:
         flash('请先勾选要打包下载的产品', 'warning')
         return redirect(url_for('tour_products.product_list'))
+    return send_product_bundle([by_id[i] for i in ids if i in by_id])
+
+
+def send_product_bundle(products):
+    """把多个产品合成一个批量包下载（旅游产品列表和产品中心共用）"""
+    import zipfile
 
     out = BytesIO()
     index = []
     # 子包本身已压缩，外层只存储：速度快，浏览器端也能直接切片取出
     with zipfile.ZipFile(out, 'w', zipfile.ZIP_STORED) as zf:
-        for product in (by_id[i] for i in ids if i in by_id):
+        for product in products:
             buf, _, missing = _build_product_package(product)
             member = f'packages/{len(index) + 1:03d}_{secure_filename(product.product_code or "") or product.id}.zip'
             zf.writestr(member, buf.getvalue())
@@ -3014,6 +3019,7 @@ def import_product_package():
     否则新建为 draft（编号已被其它产品占用时自动生成新编号）。
     表单带 match=code 时只按产品编号匹配，用于本地改过名称的产品。
     覆盖时，源机器上已丢失的图片/文件不会清掉本库原有的。
+    表单带 sync_status=1 时，上架状态也按包里的。
     """
     import zipfile
     import uuid
@@ -3096,6 +3102,8 @@ def import_product_package():
             fields['city_name'] = data['city_name']
             fields['country_name'] = data.get('country_name')
         _apply_product_fields(product, fields)
+        if request.form.get('sync_status') == '1' and data.get('product_status') in ('draft', 'active', 'inactive'):
+            product.product_status = data['product_status']
 
         warnings = []
         supplier_name = (data.get('supplier_name') or '').strip()

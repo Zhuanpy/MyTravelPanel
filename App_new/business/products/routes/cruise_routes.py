@@ -4,25 +4,21 @@
 """
 
 import os
-from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
-from flask import current_app, flash, jsonify, redirect, render_template, request, send_file, url_for
+from flask import current_app, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 from itsdangerous import BadData, URLSafeTimedSerializer
 
 from App_new.exts import db
 from App_new.business.products.models import ProductsUnified, ProductCategory
 from App_new.business.products.services.cruise_i18n import DEFAULT_LANGUAGE, LANGUAGES, date_cn, translate, untranslated
-from App_new.business.products.services.cruise_package_service import (
-    PackageError, export_package, import_package, match_products, read_package,
-)
 from App_new.business.products.services.cruise_pdf_parser import CruiseParseError, parse_cruise_pdf
 from App_new.business.products.services.cruise_quote_service import (
     build_print, build_view, gallery_photos, load_quote, plan_import, save_by_route, set_markup, split_product,
 )
 from App_new.utils.decorators import staff_only
-from .products_routes import filtered_products, products_bp
+from .products_routes import products_bp
 
 # 预览结果签名后放在表单里带回，不落临时文件；超过 2 小时需重新上传
 PREVIEW_MAX_AGE = 2 * 3600
@@ -131,57 +127,6 @@ def cruise_split(product_id):
         return redirect(url_for('products.detail', product_id=product_id))
     flash(f'已按路线拆分为 {len(saved)} 个产品', 'success')
     return redirect(url_for('products.index', category=ProductCategory.CRUISE))
-
-
-@products_bp.route('/cruise/export')
-@login_required
-@staff_only
-def cruise_export():
-    """导出邮轮产品包（zip）：带 ids 时导出勾选的，否则导出当前筛选出来的全部"""
-    ids = request.args.getlist('ids', type=int)
-    if ids:
-        query = ProductsUnified.query.filter(ProductsUnified.id.in_(ids)).order_by(ProductsUnified.id)
-    else:
-        query, _ = filtered_products()
-    products = query.filter(ProductsUnified.product_category == ProductCategory.CRUISE).all()
-    if not products:
-        flash('没有可导出的邮轮产品', 'error')
-        return redirect(url_for('products.index', category=ProductCategory.CRUISE))
-
-    package, missing = export_package(products)
-    if missing:
-        current_app.logger.warning('邮轮产品导出时缺少图片：%s', '、'.join(missing))
-    return send_file(package, mimetype='application/zip', as_attachment=True,
-                     download_name=f"cruise_products_{datetime.now().strftime('%Y%m%d_%H%M')}.zip")
-
-
-@products_bp.route('/cruise/import-package', methods=['POST'])
-@login_required
-@staff_only
-def cruise_import_package():
-    """导入产品包；不带 confirm 时只返回清单，不写入"""
-    file = request.files.get('file')
-    if not file:
-        return jsonify(success=False, message='请选择产品包（.zip）'), 400
-    try:
-        zf, manifest = read_package(file.read())
-        if request.form.get('confirm') != '1':
-            pairs, warnings = match_products(manifest)
-            return jsonify(success=True, warnings=warnings, exported_at=manifest.get('exported_at'), products=[{
-                'name': item['product'].get('product_name'), 'sailings': len(item.get('sailings') or []),
-                'images': len(set(item.get('gallery') or []) | ({item['cover']} if item.get('cover') else set())),
-                'images_lost': bool(item.get('gallery_lost')),
-                'target': product.product_code if product else None,
-                'target_name': product.product_name if product else None,
-            } for item, product in pairs])
-        result = import_package(zf, manifest, current_user.username, sync_status=request.form.get('sync_status') == '1')
-    except PackageError as e:
-        return jsonify(success=False, message=str(e)), 400
-    except Exception:
-        db.session.rollback()
-        current_app.logger.exception('邮轮产品包导入失败')
-        return jsonify(success=False, message='导入失败，数据未改动，请查看错误日志'), 500
-    return jsonify(success=True, **result)
 
 
 @products_bp.route('/cruise/<int:product_id>/markup', methods=['POST'])

@@ -1,5 +1,5 @@
 /**
- * 邮轮产品包的导出和导入（产品中心，邮轮分类）
+ * 产品包的导出和导入（产品中心各分类；旅游线路的导入用 product_package.js）
  * 导入分两步：选文件后先向服务器要清单，确认后再带 confirm 上传一次。
  */
 (function () {
@@ -18,9 +18,11 @@
         const params = checked.length
             ? new URLSearchParams(checked.map(box => ['ids', box.value]))
             : new URLSearchParams(location.search);
-        params.set('category', 'cruise');
+        params.set('category', event.currentTarget.dataset.category);
         location.href = event.currentTarget.dataset.url + '?' + params;
     });
+
+    if (!fileInput) return;  // 旅游线路用自己的导入弹窗
 
     function showMessage(lines, type) {
         const box = $('packageMessage');
@@ -35,6 +37,7 @@
     async function send(extra) {
         const body = new FormData();
         body.append('file', fileInput.files[0]);
+        body.append('category', modal.dataset.category);
         Object.entries(extra).forEach(([key, value]) => body.append(key, value));
         const response = await fetch(modal.dataset.url, {
             method: 'POST',
@@ -62,7 +65,7 @@
             preview.querySelector('tbody').replaceChildren(...data.products.map(p => {
                 const row = document.createElement('tr');
                 const how = p.target ? '更新 ' + p.target + (p.target_name !== p.name ? '（现名：' + p.target_name + '）' : '') : '新建';
-                [p.name, p.sailings, p.images + (p.images_lost ? '（部分已丢失）' : ''), how]
+                [p.name, p.content, p.images + (p.images_lost ? '（部分已丢失）' : ''), how]
                     .forEach(text => row.appendChild(document.createElement('td')).textContent = text);
                 return row;
             }));
