@@ -40,6 +40,7 @@
     </div>
 
     <form method="post" action="{% if mode == 'create' %}{{ url_for('products.create') }}{% else %}{{ url_for('products.edit', product_id=product.id) }}{% endif %}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="row">
             <!-- 左侧：主要信息 -->
             <div class="col-lg-8">
