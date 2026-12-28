@@ -22,84 +22,46 @@
         }
 
         header {
-            border-bottom: 2px solid #4CAF50;
-            padding-bottom: 8px;
             margin-bottom: 15px;
         }
 
-        /* 公司抬头组件样式 */
-        .company-header {
+        /* 抬头：与发票（invoice_detail.html 的 .invoice-header）保持一致，
+           左横版 logo、右公司信息，下方橙/绿/蓝三色线；改发票抬头时这里要同步 */
+        .letterhead {
             display: flex;
-            align-items: center;
             justify-content: space-between;
-            margin-bottom: 8px;
-            text-align: left;
+            align-items: center;
+            padding-bottom: 10px;
         }
-
-        .company-logo {
-            flex: 0 0 auto;
-            margin-right: 15px;
-            text-align: center;
+        .letterhead-logo img {
+            height: 64px;
+            width: auto;
+            display: block;
         }
-
-        .logo-image-section {
-            margin-bottom: 4px;
+        .letterhead-info {
+            text-align: right;
+            font-size: 11px;
+            line-height: 1.55;
+            color: #333;
         }
-
-        .company-logo img {
-            max-height: 50px;
-            max-width: 120px;
-            object-fit: contain;
-        }
-
-        .logo-text-section {
-            text-align: center;
-        }
-
-        .company-abbrev-en {
-            font-size: 11pt;
-            color: #4CAF50;
+        .letterhead-name {
+            font-size: 14px;
             font-weight: bold;
+            color: #1F3A5F;
+            letter-spacing: 0.3px;
             margin-bottom: 2px;
         }
-
-        .company-abbrev-cn {
-            font-size: 10pt;
-            color: #4CAF50;
-            font-weight: normal;
+        /* 三色线用 border 而非背景色：打印默认不出背景色 */
+        .brand-rule {
+            display: flex;
         }
-
-        .company-info {
+        .brand-rule span {
             flex: 1;
-            text-align: right;
+            border-top: 3px solid;
         }
-
-        .company-name-container {
-            margin-bottom: 6px;
-        }
-
-        .company-name-container h1 {
-            font-size: 13pt;
-            color: #4CAF50;
-            margin: 0;
-            text-align: right;
-            font-weight: bold;
-        }
-
-        .company-name-container h1:first-child {
-            display: none;
-        }
-
-        .company-details-container {
-            text-align: right;
-        }
-
-        .company-details-container p {
-            margin: 2px 0;
-            font-size: 9pt;
-            color: #555;
-            text-align: right;
-        }
+        .brand-rule .c1 { border-color: #EE9420; }
+        .brand-rule .c2 { border-color: #5C9D33; }
+        .brand-rule .c3 { border-color: #1573B5; }
 
         footer {
             border-top: 2px solid #4CAF50;
@@ -155,10 +117,9 @@
 
         .bilingual-text {
             display: flex;
-            flex-direction: column;
-            align-items: flex-start;
-            position: relative;
-            text-align: left;
+            justify-content: center;
+            align-items: baseline;
+            gap: 10px;
         }
 
         .chinese-text {
@@ -170,8 +131,8 @@
         .english-text {
             color: #666;
             font-style: italic;
-            font-size: 9pt;
-            margin-bottom: 0;
+            font-size: 16pt;
+            margin: 0;
         }
 
         .product-title {
@@ -212,13 +173,19 @@
             justify-content: center;
         }
 
+        /* 图片平分整行宽度、左右铺满；只有一张时不超过半行，避免过大 */
         .day-image-item {
-            flex: 0 0 auto;
+            flex: 1 1 0;
+            min-width: 0;
+        }
+        .day-image-item:only-child {
+            flex: 0 0 50%;
         }
 
         .itinerary-image {
-            width: 180px;
-            height: 135px;
+            display: block;
+            width: 100%;
+            height: 150px;
             border-radius: 5px;
             border: 1px solid #ddd;
             box-shadow: 0 2px 4px rgba(0,0,0,0.1);
@@ -236,11 +203,13 @@
 
         .day-number {
             display: inline-block;
-            width: 30px;
+            width: auto;
+            padding: 0 10px;
+            white-space: nowrap;
             height: 30px;
             background: #4CAF50;
             color: white;
-            border-radius: 50%;
+            border-radius: 999px;
             text-align: center;
             line-height: 30px;
             margin-right: 10px;
@@ -300,6 +269,7 @@
         }
 
         .price-label {
+            white-space: nowrap;
             font-weight: bold;
             color: #4CAF50;
             margin-bottom: 5px;
@@ -446,31 +416,6 @@
             .print-actions {
                 display: none !important;
             }
-            .company-name-container {
-                margin-bottom: 4px !important;
-                text-align: right !important;
-                max-width: 280px !important;
-                margin-left: auto !important;
-            }
-            .company-name-container h1 {
-                font-size: 14pt !important;
-                color: #4CAF50 !important;
-                margin: 0 0 2px 0 !important;
-                text-align: right !important;
-            }
-            .company-details-container {
-                max-width: 200px !important;
-                margin-left: auto !important;
-                width: 200px !important;
-                word-wrap: break-word !important;
-                white-space: normal !important;
-            }
-            .company-details-container p {
-                margin: 1px 0 !important;
-                font-size: 8pt !important;
-                color: #333 !important;
-                text-align: left !important;
-            }
             /* 每天都允许跨页：整块不拆会被推到下一页，上一页底部留大片空白；
                只保证标题不落单、图片行不被拆开 */
             .itinerary-day {
@@ -479,43 +424,46 @@
                 border: 1px solid #ccc !important;
                 background: white !important;
                 box-shadow: none !important;
-                padding: 8px 10px !important;
-                margin-bottom: 8px !important;
+                padding: 12px 14px !important;
+                margin-bottom: 14px !important;
             }
             .day-header {
                 font-size: 11pt !important;
                 font-weight: bold !important;
-                margin-bottom: 4px !important;
+                padding-bottom: 6px !important;
+                margin-bottom: 8px !important;
                 page-break-after: avoid;
                 break-after: avoid;
             }
             .day-number {
-                width: 22px !important;
+                width: auto !important;
+                padding: 0 10px !important;
+                white-space: nowrap !important;
                 height: 22px !important;
                 line-height: 22px !important;
                 font-size: 10pt !important;
                 margin-right: 6px !important;
             }
             .day-content {
-                font-size: 9pt !important;
-                line-height: 1.45 !important;
+                font-size: 9.5pt !important;
+                line-height: 1.65 !important;
                 font-weight: normal !important;
                 orphans: 2;
                 widows: 2;
             }
             .day-images {
-                margin-top: 6px !important;
+                margin-top: 10px !important;
                 page-break-inside: avoid;
                 break-inside: avoid;
             }
             .itinerary-image {
-                width: 165px !important;
-                height: 110px !important;
+                width: 100% !important;
+                height: 160px !important;
                 box-shadow: none !important;
             }
-            /* 抬头、标题区收紧 */
+            /* 抬头、标题区 */
             header {
-                margin-bottom: 8px !important;
+                margin-bottom: 14px !important;
             }
             .bilingual-text h1 {
                 font-size: 16pt !important;
@@ -523,41 +471,41 @@
             }
             .product-title {
                 font-size: 14pt !important;
-                margin: 6px 0 6px !important;
+                margin: 8px 0 8px !important;
             }
             .product-meta {
                 font-size: 10pt !important;
-                margin-bottom: 8px !important;
+                margin-bottom: 14px !important;
             }
             .section-title-bilingual {
-                padding: 5px 10px !important;
-                margin-bottom: 6px !important;
+                padding: 6px 12px !important;
+                margin-bottom: 10px !important;
             }
             /* flex 子项在 Chrome 打印时不会被拆页，整组服务说明会被推到下一页，改成普通块 */
             .service-section {
-                margin-top: 6px !important;
+                margin-top: 10px !important;
             }
             .service-grid {
                 display: block !important;
                 margin-top: 0 !important;
             }
             .service-box {
-                padding: 8px 10px !important;
-                margin-bottom: 8px !important;
+                padding: 12px 14px !important;
+                margin-bottom: 14px !important;
             }
             .service-content, .notes-content {
-                font-size: 9pt !important;
-                line-height: 1.45 !important;
+                font-size: 9.5pt !important;
+                line-height: 1.7 !important;
             }
             .notes-section {
-                margin-top: 8px !important;
-                padding: 8px 10px !important;
+                margin-top: 14px !important;
+                padding: 12px 14px !important;
             }
             .day-content *,
             .day-content b,
             .day-content strong {
                 font-weight: normal !important;
-                font-size: 9pt !important;
+                font-size: 9.5pt !important;
             }
             .section-title, .section-title-bilingual {
                 page-break-after: avoid;
@@ -630,7 +578,23 @@
 
 <div class="print-container">
 <header>
-    {% include 'shared/own_company/own_company_header_component.html' %}
+    {% set company = get_company_info() %}
+    <div class="letterhead">
+        <div class="letterhead-logo">
+            {# logo 兜底链与发票相同：横版 logo → 公司设置里的 logo → JE/LOGO.jpg #}
+            <img src="{{ url_for('static', filename='JE/logo_invoice.png') }}" alt="{{ company.company_name if company else 'Company Logo' }}"
+                 data-fallback="{{ url_for('static', filename=company.logo_path) if company and company.logo_path else '' }}"
+                 data-fallback2="{{ url_for('static', filename='JE/LOGO.jpg') }}"
+                 onerror="if (this.dataset.fallback) { this.src = this.dataset.fallback; this.dataset.fallback = ''; } else { this.onerror = null; this.src = this.dataset.fallback2; }">
+        </div>
+        <div class="letterhead-info">
+            <div class="letterhead-name">{{ company.company_name if company else 'JOYFUL ESCAPES PTE. LTD' }}</div>
+            {% if company and company.ta_license %}<div>TA License No.: {{ company.ta_license }}</div>{% endif %}
+            {% if company and company.email %}<div>Email: {{ company.email }}</div>{% endif %}
+            {% if company and company.website %}<div>Website: {{ company.website | replace('https://', '') | replace('http://', '') | trim('/') }}</div>{% endif %}
+        </div>
+    </div>
+    <div class="brand-rule"><span class="c1"></span><span class="c2"></span><span class="c3"></span></div>
 </header>
 
 <div class="bilingual-text">
@@ -658,7 +622,7 @@
     {% for day in itineraries %}
         <div class="itinerary-day">
             <div class="day-header">
-                <span class="day-number">{{ day.day_number }}</span>
+                <span class="day-number">Day {{ day.day_number }}</span>
                 {{ day.day_title or '第' ~ day.day_number ~ '天' }}
             </div>
             <div class="day-content">{{ day.content if day.content else (day.day_title if day.day_title else '暂无行程描述') }}</div>
@@ -722,7 +686,7 @@
         {% endif %}
         {% if product.single_room_supplement %}
         <div class="price-item">
-            <div class="price-label">单房差 / Single Room Supplement</div>
+            <div class="price-label">单房差 / Single Supplement</div>
             <div class="price-content">{{ product.currency }} {{ product.single_room_supplement }}</div>
         </div>
         {% endif %}
