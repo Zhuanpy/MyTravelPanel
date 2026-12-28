@@ -22,6 +22,7 @@ from App_new.business.products.models.products_visa_ext import ProductsVisaExt
 from App_new.business.products.models.products_ticket_ext import ProductsTicketExt, TicketType, TicketDelivery
 from App_new.business.products.models.products_ticket_variant import ProductsTicketVariant
 from App_new.business.products.services.visa_sync_service import VisaSyncService
+from App_new.business.products.services.cruise_quote_service import quote_from_product
 from App_new.business.visa.models.Visamodels import VisaTypes, VisaCountries, VisaSingaporeIdentity, VisaDocuments
 
 products_bp = Blueprint('products', __name__, url_prefix='/staff/products')
@@ -123,6 +124,8 @@ def detail(product_id):
         prices=prices,
         rules=rules,
         ticket_variants=ticket_variants,
+        # 报价含成本和利润，会员账号不给看
+        cruise_quote=None if current_user.role.name == 'member' else quote_from_product(product),
         ProductCategory=ProductCategory,
     )
 

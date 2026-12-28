@@ -30,6 +30,8 @@ from .products_car_ext import (
 )
 from .products_cruise_ext import (
     ProductsCruiseExt,
+    ProductsCruiseSailing,
+    ProductsCruiseFare,
     CabinType
 )
 from .products_hotel_ext import (
@@ -73,6 +75,8 @@ __all__ = [
     'VehicleType',
     # 邮轮扩展
     'ProductsCruiseExt',
+    'ProductsCruiseSailing',
+    'ProductsCruiseFare',
     'CabinType',
     # 酒店扩展
     'ProductsHotelExt',

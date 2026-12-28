@@ -1,0 +1,75 @@
+{% extends "shared/staff_base.html" %}
+
+{% block title %}核对邮轮报价{% endblock %}
+{% block page_title %}核对邮轮报价{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4" style="max-width: 1200px;">
+    {% if warnings %}
+    <div class="alert alert-warning">
+        <strong>报价单里有 {{ warnings|length }} 处需要确认</strong>
+        <ul class="mb-0 mt-1">
+            {% for w in warnings %}<li>{{ w }}</li>{% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+
+    <form method="post" action="{{ url_for('products.cruise_import_confirm') }}" class="card mb-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="payload" value="{{ payload }}">
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label" for="targetId">保存到</label>
+                    <select name="target_id" id="targetId" class="form-select">
+                        {% if target %}
+                        <option value="{{ target.id }}" selected>更新已有产品：{{ target.product_code }} {{ target.product_name }}</option>
+                        {% endif %}
+                        <option value="">新建产品（草稿）</option>
+                    </select>
+                    {% if target %}
+                    <div class="form-text">更新会替换航期、舱价、行程和费用说明；产品名称、利润设置、描述和上下架状态不变，售价按利润重算。</div>
+                    {% endif %}
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="country">国家/地区</label>
+                    <input type="text" id="country" name="country" class="form-control" maxlength="100" value="{{ quote.country }}">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="productName">产品名称（新建时使用）</label>
+                    <input type="text" id="productName" name="product_name" class="form-control" maxlength="200" required value="{{ quote.product_name }}">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="productNameEn">英文名称（新建时使用）</label>
+                    <input type="text" id="productNameEn" name="product_name_en" class="form-control" maxlength="200" value="{{ quote.product_name_en }}">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="shipCn">船名（中文）</label>
+                    <input type="text" id="shipCn" name="ship_cn" class="form-control" maxlength="100" value="{{ quote.ship_cn }}">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="shipEn">船名（英文）</label>
+                    <input type="text" id="shipEn" name="ship_en" class="form-control" maxlength="100" value="{{ quote.ship_en }}">
+                </div>
+            </div>
+            <div class="mt-3">
+                <button type="submit" class="btn btn-success"><i class="fas fa-check me-1"></i> 确认保存</button>
+                <a href="{{ url_for('products.cruise_import') }}" class="btn btn-outline-secondary">重新上传</a>
+            </div>
+        </div>
+    </form>
+
+    {% include 'business/products/cruise/_quote.html' %}
+
+    <div class="card mb-3">
+        <div class="card-body small">
+            <div class="row">
+                <div class="col-md-6"><h6>费用包含</h6><div style="white-space: pre-line;">{{ quote.includes }}</div></div>
+                <div class="col-md-6"><h6>费用不含</h6><div style="white-space: pre-line;">{{ quote.excludes }}</div></div>
+            </div>
+            <h6 class="mt-3">重要提示</h6>
+            <div style="white-space: pre-line;">{{ quote.important_notes }}</div>
+        </div>
+    </div>
+</div>
+{% endblock %}

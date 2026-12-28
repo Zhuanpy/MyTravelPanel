@@ -7,6 +7,16 @@
     <a href="{{ url_for('products.index') }}" class="btn btn-outline-secondary btn-sm">
         <i class="fas fa-arrow-left me-1"></i> 返回列表
     </a>
+    {% if cruise_quote %}
+    <a href="{{ url_for('products.cruise_print', product_id=product.id) }}" target="_blank" class="btn btn-success btn-sm">
+        <i class="fas fa-print me-1"></i> 打印行程报价
+    </a>
+    {% endif %}
+    {% if product.product_category == 'cruise' %}
+    <a href="{{ url_for('products.cruise_import', product_id=product.id) }}" class="btn btn-outline-primary btn-sm">
+        <i class="fas fa-file-pdf me-1"></i> 更新报价
+    </a>
+    {% endif %}
     {% if product.product_category == 'visa' %}
     <a href="{{ url_for('products.edit_visa', product_id=product.id) }}" class="btn btn-primary btn-sm">
         <i class="fas fa-edit me-1"></i> 编辑
@@ -166,6 +176,10 @@
         </div>
     </div>
 
+    {% if cruise_quote %}
+    {% with quote = cruise_quote %}{% include 'business/products/cruise/_quote.html' %}{% endwith %}
+    {% endif %}
+
     <!-- 描述信息 -->
     <div class="card mb-3">
         <div class="card-header py-2">
@@ -175,7 +189,7 @@
             {% if product.description %}
             <div class="mb-3">
                 <h6 class="text-muted small">产品描述</h6>
-                <div class="small">{{ product.description | safe }}</div>
+                <div class="small">{% if cruise_quote %}<div style="white-space: pre-line;">{{ product.description }}</div>{% else %}{{ product.description | safe }}{% endif %}</div>
             </div>
             {% endif %}
 
@@ -184,14 +198,14 @@
                 {% if product.includes %}
                 <div class="col-md-6 mb-3">
                     <h6 class="text-muted small">费用包含</h6>
-                    <div class="bg-success bg-opacity-10 p-2 rounded small">{{ product.includes | safe }}</div>
+                    <div class="bg-success bg-opacity-10 p-2 rounded small">{% if cruise_quote %}<div style="white-space: pre-line;">{{ product.includes }}</div>{% else %}{{ product.includes | safe }}{% endif %}</div>
                 </div>
                 {% endif %}
 
                 {% if product.excludes %}
                 <div class="col-md-6 mb-3">
                     <h6 class="text-muted small">费用不含</h6>
-                    <div class="bg-danger bg-opacity-10 p-2 rounded small">{{ product.excludes | safe }}</div>
+                    <div class="bg-danger bg-opacity-10 p-2 rounded small">{% if cruise_quote %}<div style="white-space: pre-line;">{{ product.excludes }}</div>{% else %}{{ product.excludes | safe }}{% endif %}</div>
                 </div>
                 {% endif %}
             </div>
@@ -199,7 +213,7 @@
             {% if product.important_notes %}
             <div class="mb-0">
                 <h6 class="text-muted small">重要提示</h6>
-                <div class="bg-warning bg-opacity-10 p-2 rounded small">{{ product.important_notes | safe }}</div>
+                <div class="bg-warning bg-opacity-10 p-2 rounded small">{% if cruise_quote %}<div style="white-space: pre-line;">{{ product.important_notes }}</div>{% else %}{{ product.important_notes | safe }}{% endif %}</div>
             </div>
             {% endif %}
             {% endif %}

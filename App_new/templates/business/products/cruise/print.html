@@ -1,0 +1,212 @@
+{% macro money(value) %}{{ '{:,.2f}'.format(value) }}{% endmacro %}
+{% macro long_date(d) %}{{ d.strftime('%a') }}, {{ d.day }} {{ d.strftime('%b %Y') }}{% endmacro %}
+{# 按所选语言输出：对照模式英文在前、中文在后；没有中文时保留英文 #}
+{% macro t(en, zh) %}{% if lang == 'en' or not zh %}{{ en }}{% elif lang == 'zh' %}{{ zh }}{% else %}{{ en }} <span class="zh">{{ zh }}</span>{% endif %}{% endmacro %}
+{% macro auto(text) %}{{ t(text, translate(text)) }}{% endmacro %}
+{% macro day_text(d) %}{{ t(long_date(d), date_cn(d)) }}{% endmacro %}
+<!DOCTYPE html>
+<html lang="{{ 'zh' if lang == 'zh' else 'en' }}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ quote.ship_en }} {{ sailing.date }}</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        /* 锁住粗细：粗体嵌套会变 900，Windows 上落到 Arial Black */
+        b { font-weight: bold; }
+        body { background: #f0f0f0; font-family: Arial, "Microsoft YaHei", sans-serif; color: #333; }
+
+        /* 操作栏（打印时隐藏） */
+        .toolbar { background: #fff; border-bottom: 1px solid #ddd; padding: 14px; font-size: 13px; }
+        .toolbar form { max-width: 800px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; }
+        .toolbar label.field { display: flex; flex-direction: column; gap: 3px; color: #4b5563; }
+        .toolbar select { padding: 6px; font-size: 13px; max-width: 330px; }
+        .toolbar .rooms { width: 100%; display: flex; flex-wrap: wrap; gap: 8px 22px; }
+        .toolbar .room { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+        .toolbar button { padding: 8px 22px; font-size: 14px; border: 0; border-radius: 6px; cursor: pointer; color: #fff; background: #059669; }
+        .toolbar .hint { width: 100%; color: #6b7280; }
+        .toolbar .problem { width: 100%; color: #b91c1c; font-weight: bold; }
+
+        .sheet { background: #fff; max-width: 800px; margin: 20px auto; padding: 24px 28px; font-size: 13px; line-height: 1.45; box-shadow: 0 2px 10px rgba(0,0,0,.1); }
+        .head { display: flex; justify-content: space-between; align-items: center; padding-bottom: 10px; }
+        .head img { height: 64px; display: block; }
+        .head .company { text-align: right; font-size: 11px; line-height: 1.55; }
+        .head .company b { font-size: 14px; color: #1F3A5F; }
+        /* 三色线用 border：打印默认不出背景色 */
+        .rule { display: flex; }
+        .rule span { flex: 1; border-top: 3px solid; }
+        h1 { font-size: 20px; color: #1F3A5F; margin: 18px 0 2px; }
+        h2 { font-size: 14px; color: #1F3A5F; margin: 18px 0 6px; break-after: avoid; }
+        .facts { color: #444; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { padding: 6px 8px; text-align: left; vertical-align: top; border-bottom: 1px solid #ddd; }
+        thead th { border-top: 2px solid #333; border-bottom: 1px solid #333; }
+        tr { break-inside: avoid; }
+        .num { text-align: right; font-variant-numeric: tabular-nums; }
+        .sub td { font-weight: bold; }
+        .total td { font-weight: bold; font-size: 15px; border-top: 2px solid #333; border-bottom: 2px solid #333; }
+        .zh { font-weight: normal; color: #444; display: inline-block; }
+        th .zh, .date .zh { display: block; }
+        .room-sub { font-weight: normal; font-size: 11px; }
+        .dense { font-size: 11px; }
+        .dense th, .dense td { padding: 5px 4px; }
+        .dense .total td { font-size: 12px; }
+        ul { padding-left: 18px; }
+        .small { font-size: 11.5px; color: #444; }
+        [contenteditable]:hover, [contenteditable]:focus { outline: 1px dashed #9ca3af; }
+
+        @page { size: A4; margin: 10mm 12mm; }
+        @media print {
+            .toolbar { display: none !important; }
+            body { background: #fff; }
+            .sheet { margin: 0; padding: 0; max-width: none; box-shadow: none; }
+            [contenteditable] { outline: none !important; }
+        }
+    </style>
+</head>
+<body>
+<div class="toolbar">
+    <form method="get" id="options">
+        <label class="field">航线
+            <select name="route">
+                <option value="">全部航线</option>
+                {% for r in quote.routes %}<option value="{{ r.symbol }}" {% if r.symbol == selected_route %}selected{% endif %}>{{ r.name_cn or r.name_en }}</option>{% endfor %}
+            </select>
+        </label>
+        <label class="field">出发日期
+            <select name="date">
+                {% for s in sailing_options %}<option value="{{ s.date }}" {% if s.date == sailing.date %}selected{% endif %}>{{ s.date }}　{{ s.label }}{% if not s.priced %}（无报价）{% endif %}</option>{% endfor %}
+            </select>
+        </label>
+        {% if promos %}
+        <label class="field">促销方案
+            <select name="promo">
+                {% for p in promos %}<option value="{{ p.name }}" {% if p.name == promo.name %}selected{% endif %}>{{ p.name }}（至 {{ p.valid_until or '未知' }}）</option>{% endfor %}
+            </select>
+        </label>
+        {% endif %}
+        <label class="field">语言
+            <select name="lang">{% for code, name in languages %}<option value="{{ code }}" {% if code == lang %}selected{% endif %}>{{ name }}</option>{% endfor %}</select>
+        </label>
+        <label class="field">房间数
+            <select name="rooms">{% for n in range(1, max_rooms + 1) %}<option value="{{ n }}" {% if n == rooms|length %}selected{% endif %}>{{ n }} 间</option>{% endfor %}</select>
+        </label>
+        <label class="field">价格
+            <select name="price">
+                <option value="1">打印价格</option>
+                <option value="0" {% if not show_price %}selected{% endif %}>只打印行程</option>
+            </select>
+        </label>
+        <div class="rooms">
+            {% for r in rooms %}
+            <div class="room">
+                <b>房间 {{ loop.index }}</b>
+                <select name="pax" aria-label="房间 {{ loop.index }} 人数">{% for n in range(1, 5) %}<option value="{{ n }}" {% if n == r.pax %}selected{% endif %}>{{ n }} 人</option>{% endfor %}</select>
+                {% if rooms|length > 1 %}
+                <select name="room_cabin" aria-label="房间 {{ loop.index }} 舱型">
+                    {% for c in r.choices %}<option value="{{ c.code }}" {% if c.code == r.cabin %}selected{% endif %}>{{ c.name_cn or c.name_en }}</option>{% else %}<option value="">无可用舱型</option>{% endfor %}
+                </select>
+                {% elif show_price and r.choices %}
+                {% set chosen = prices|map(attribute='cabin.code')|list %}
+                {% for c in r.choices %}
+                <label><input type="checkbox" name="cabin" value="{{ c.code }}" {% if c.code in chosen %}checked{% endif %}> {{ c.name_cn or c.name_en }}</label>
+                {% endfor %}
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+        {% for n in notices %}<div class="problem">{{ n }}</div>{% endfor %}
+        {% if show_price and problem %}<div class="problem">{{ problem }}</div>{% endif %}
+        {% if missing %}<div class="problem">以下内容没有中文翻译，保留了英文，可在下方直接点击修改：{{ missing|join('；') }}</div>{% endif %}
+        <div class="hint">行程和注意事项可以直接点击修改，只影响这次打印；请先选好上面的选项再改文字。</div>
+        <button type="button" onclick="window.print()">打印 / 存为 PDF</button>
+    </form>
+</div>
+
+{% set company = get_company_info() %}
+<div class="sheet">
+    <div class="head">
+        <img src="{{ url_for('static', filename='JE/logo_invoice.png') }}" alt="{{ company.company_name if company else '' }}"
+             onerror="this.onerror = null; this.src = '{{ url_for('static', filename='JE/LOGO.jpg') }}';">
+        {% if company %}
+        <div class="company">
+            <b>{{ company.company_name }}</b>
+            <div>TA License No.: {{ company.ta_license or '' }}</div>
+            <div>Email: {{ company.email or '' }}</div>
+        </div>
+        {% endif %}
+    </div>
+    <div class="rule"><span style="border-color:#EE9420"></span><span style="border-color:#5C9D33"></span><span style="border-color:#1573B5"></span></div>
+
+    <h1>{% if route %}{{ t(route.name_en, route.name_cn) }}{% else %}{{ t(product.product_name_en, product.product_name) }}{% endif %}</h1>
+    <div class="facts">
+        <div><b>{{ t('Ship', '船名') }}:</b> {{ t(quote.ship_en, quote.ship_cn) }}{% if quote.company %} ({{ auto(quote.company) }}){% endif %}</div>
+        <div><b>{{ t('Departure', '出发') }}:</b> {{ day_text(start) }}</div>
+        {% if days %}<div><b>{{ t('Return', '返回') }}:</b> {{ day_text(days[-1].date) }}</div>{% endif %}
+        {% if quote.port %}<div><b>{{ t('Embarkation', '登船地点') }}:</b> {{ t(quote.port ~ ', Singapore', '新加坡' ~ (translate(quote.port) or quote.port)) }}</div>{% endif %}
+    </div>
+
+    <h2>{{ t('Itinerary', '行程') }}</h2>
+    <table contenteditable="true">
+        <thead><tr><th style="width: 70px;">{{ t('Day', '天数') }}</th><th style="width: 165px;">{{ t('Date', '日期') }}</th><th>{{ t('Programme', '行程安排') }}</th></tr></thead>
+        <tbody>
+            {% for d in days %}
+            <tr><td>{{ d.day }}</td><td class="date">{{ day_text(d.date) }}</td><td><b>{{ auto(d.title) }}</b>{% for i in d['items'] %}<div>{{ auto(i) }}</div>{% endfor %}</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% if sailing.note %}<div class="small" style="margin-top: 6px;" contenteditable="true"><b>{{ t('Please note', '请注意') }}:</b> {{ auto(sailing.note) }}</div>{% endif %}
+
+    {% if prices %}
+    {% macro cabin_name(c) %}{{ t(c.name_en|replace('Dlx', 'Deluxe'), c.name_cn) }}{% endmacro %}
+    {% macro guests_text(n) %}{{ t(n ~ (' guest' if n == 1 else ' guests'), n ~ ' 人') }}{% endmacro %}
+    {% macro amount_row(label, key, cls='') %}
+    <tr class="{{ cls }}"><td>{{ label }}</td>{% for p in prices %}<td class="num">{{ money(p[key]) }}</td>{% endfor %}{% if grand %}<td class="num"><b>{{ money(grand[key]) }}</b></td>{% endif %}</tr>
+    {% endmacro %}
+    {% set room_word = 'stateroom' if rooms|length == 1 else 'staterooms' %}
+    {% set guest_word = 'guest' if total_pax == 1 else 'guests' %}
+    <h2>{{ t('Price for ' ~ total_pax ~ ' ' ~ guest_word ~ ' in ' ~ rooms|length ~ ' ' ~ room_word ~ ' (SGD)', '价格：' ~ total_pax ~ ' 人，' ~ rooms|length ~ ' 间客舱（新元）') }}</h2>
+    <table class="{% if prices|length > 4 %}dense{% endif %}">
+        <thead><tr><th></th>
+            {% for p in prices %}<th class="num">{% if grand %}{{ t('Room ' ~ loop.index, '房间 ' ~ loop.index) }}<div class="room-sub">{{ cabin_name(p.cabin) }}<br>{{ guests_text(p.pax) }}</div>{% else %}{{ cabin_name(p.cabin) }}{% endif %}</th>{% endfor %}
+            {% if grand %}<th class="num">{{ t('All rooms', '合计') }}</th>{% endif %}
+        </tr></thead>
+        <tbody>
+            {% for i in range(max_pax) %}
+            <tr><td>{% if max_pax == 1 %}{{ t('Cruise fare, single occupancy', '船费，单人入住') }}{% else %}{{ t('Cruise fare, ' ~ ['1st', '2nd', '3rd', '4th'][i] ~ ' guest', '船费，第 ' ~ (i + 1) ~ ' 人') }}{% endif %}</td>
+                {% for p in prices %}<td class="num">{{ money(p.guests[i]) if i < p.pax else '-' }}</td>{% endfor %}
+                {% if grand %}<td class="num"><b>{{ money(grand.guests[i]) }}</b></td>{% endif %}
+            </tr>
+            {% endfor %}
+            {{ amount_row(t('Port charges (' ~ money(sailing.port) ~ ' per guest)', '港务费（每人 ' ~ money(sailing.port) ~ '）'), 'port') }}
+            {{ amount_row(t('Payable at booking', '订位时付'), 'booking', 'sub') }}
+            {{ amount_row(t('Fuel surcharge (' ~ money(sailing.fuel) ~ ' per guest)', '燃油费（每人 ' ~ money(sailing.fuel) ~ '）'), 'fuel') }}
+            {{ amount_row(t('Gratuities', '小费'), 'gratuity') }}
+            {{ amount_row(t('Payable on board', '船上付'), 'onboard', 'sub') }}
+            {{ amount_row(t('Total', '总价'), 'total', 'total') }}
+        </tbody>
+    </table>
+    <div class="small" style="margin-top: 6px;">
+        {% if grand and 1 in rooms|map(attribute='pax')|list and max_pax > 1 %}<div>{{ t('Rooms with 1 guest are charged at the single occupancy rate.', '一人入住的房间按单人入住价计算。') }}</div>{% endif %}
+        <div>{{ t('Promotion', '优惠') }}: {{ auto(promo.name) }}</div>
+        {% if promo_until %}<div>{{ t('Valid for bookings until ' ~ promo_until.day ~ ' ' ~ promo_until.strftime('%b %Y') ~ '.', '优惠订位截止：' ~ date_cn(promo_until)) }}</div>{% endif %}
+        <div>{{ t('Prices are subject to availability at the time of booking.', '价格以订位时的实际供应为准。') }}</div>
+        {% if promo.note %}<div>{{ auto(promo.note) }}</div>{% endif %}
+    </div>
+    {% endif %}
+
+    {% if product.includes %}
+    <h2>{{ t('Included', '费用包含') }}</h2>
+    <ul contenteditable="true">{% for line in product.includes.splitlines() if line.strip() %}<li>{{ auto(line) }}</li>{% endfor %}</ul>
+    {% endif %}
+    {% if notes %}
+    <h2>{{ t('Important information', '注意事项') }}</h2>
+    <ul class="small" contenteditable="true">{% for n in notes %}<li>{{ auto(n.lstrip('* ')) }}</li>{% endfor %}</ul>
+    {% endif %}
+</div>
+<script>
+    const form = document.getElementById('options');
+    form.addEventListener('change', () => form.submit());
+</script>
+</body>
+</html>

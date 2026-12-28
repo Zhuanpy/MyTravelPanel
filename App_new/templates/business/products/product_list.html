@@ -108,7 +108,12 @@
                         <i class="fas fa-search me-1"></i> 搜索
                     </button>
                     <a href="{{ url_for('products.index') }}" class="btn btn-outline-secondary">重置</a>
-                    <a href="{{ url_for('products.create') }}" class="btn btn-success ms-auto">
+                    {% if current_category == 'cruise' %}
+                    <a href="{{ url_for('products.cruise_import') }}" class="btn btn-outline-primary ms-auto">
+                        <i class="fas fa-file-pdf me-1"></i> 导入报价
+                    </a>
+                    {% endif %}
+                    <a href="{{ url_for('products.create') }}" class="btn btn-success {% if current_category != 'cruise' %}ms-auto{% endif %}">
                         <i class="fas fa-plus me-1"></i> 新增
                     </a>
                 </div>

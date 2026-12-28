@@ -111,6 +111,14 @@ class ProductsCruiseExt(db.Model):
     cancellation_policy = db.Column(db.Text, comment='取消政策')
     dress_code = db.Column(db.Text, comment='着装要求')
 
+    # ========== 代理报价单（PDF 导入） ==========
+    promotions = db.Column(db.Text, comment='促销方案JSON：[{name, valid_until, note, cabins}]')
+    quote_agent = db.Column(db.String(200), comment='报价代理公司')
+    quote_updated_on = db.Column(db.Date, comment='报价单更新日期')
+    quote_source_file = db.Column(db.String(255), comment='来源PDF文件名')
+    markup_type = db.Column(db.String(10), comment='利润方式：fixed=每人加固定金额 percent=按船费百分比')
+    markup_value = db.Column(db.Numeric(10, 2), comment='利润数值（金额或百分比）')
+
     # ========== 时间戳 ==========
     created_at = db.Column(db.DateTime, default=datetime.utcnow, comment='创建时间')
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, comment='更新时间')
@@ -152,3 +160,55 @@ class ProductsCruiseExt(db.Model):
             'port_fees': float(self.port_fees) if self.port_fees else None,
             'gratuities': float(self.gratuities) if self.gratuities else None,
         }
+
+
+class ProductsCruiseSailing(db.Model):
+    """
+    邮轮航期表
+    一个邮轮产品（船 + 晚数）对应多个出发日期，每个日期走一条航线
+    """
+    __tablename__ = 'products_cruise_sailing'
+    __table_args__ = (
+        db.UniqueConstraint('product_id', 'sailing_date', name='uq_cruise_sailing_product_date'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    product_id = db.Column(db.Integer, db.ForeignKey('products_unified.id'), nullable=False, comment='关联产品ID')
+    sailing_date = db.Column(db.Date, nullable=False, index=True, comment='出发日期')
+    route_symbol = db.Column(db.String(10), comment='航线符号，对应扩展表 itinerary JSON 里的 symbol')
+    tag = db.Column(db.String(50), comment='航期标签（如 CNY、Low）')
+    note = db.Column(db.String(300), comment='该航期的特别说明')
+    port_charge = db.Column(db.Numeric(10, 2), comment='港务费/人')
+    fuel_surcharge = db.Column(db.Numeric(10, 2), comment='燃油费/人')
+
+    product = db.relationship('ProductsUnified', backref=db.backref(
+        'cruise_sailings', cascade='all, delete-orphan', order_by='ProductsCruiseSailing.sailing_date'))
+    fares = db.relationship('ProductsCruiseFare', backref='sailing', cascade='all, delete-orphan',
+                            order_by='ProductsCruiseFare.id', lazy='selectin')
+
+    def __repr__(self):
+        return f'<ProductsCruiseSailing {self.product_id}: {self.sailing_date}>'
+
+
+class ProductsCruiseFare(db.Model):
+    """
+    邮轮舱价表
+    航期 × 促销方案 × 舱型，价格为代理报价（每人）；price_first 为空表示该舱已关闭
+    """
+    __tablename__ = 'products_cruise_fare'
+    __table_args__ = (
+        db.UniqueConstraint('sailing_id', 'promo_name', 'cabin_code', name='uq_cruise_fare'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    sailing_id = db.Column(db.Integer, db.ForeignKey('products_cruise_sailing.id'), nullable=False, comment='航期ID')
+    promo_name = db.Column(db.String(100), nullable=False, comment='促销方案名称')
+    cabin_code = db.Column(db.String(10), nullable=False, comment='舱型代码（ISS/OSS/BSS/BDS）')
+    price_first = db.Column(db.Numeric(10, 2), comment='第1人价格')
+    price_second = db.Column(db.Numeric(10, 2), comment='第2人价格')
+    price_extra = db.Column(db.Numeric(10, 2), comment='第3、4人价格/人')
+    price_single = db.Column(db.Numeric(10, 2), comment='单人入住价格')
+    gratuity = db.Column(db.Numeric(10, 2), comment='小费/人')
+
+    def __repr__(self):
+        return f'<ProductsCruiseFare {self.sailing_id}: {self.promo_name} {self.cabin_code}>'

@@ -1,0 +1,37 @@
+{% extends "shared/staff_base.html" %}
+
+{% block title %}导入邮轮报价{% endblock %}
+{% block page_title %}导入邮轮报价{% endblock %}
+
+{% block content %}
+<div class="container py-4" style="max-width: 760px;">
+    <nav aria-label="breadcrumb" class="mb-3">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a href="{{ url_for('products.index') }}">产品中心</a></li>
+            <li class="breadcrumb-item"><a href="{{ url_for('products.index', category='cruise') }}">邮轮</a></li>
+            <li class="breadcrumb-item active">导入报价</li>
+        </ol>
+    </nav>
+
+    <div class="card">
+        <div class="card-body">
+            {% if target %}
+            <p class="mb-3">更新产品：<strong>{{ target.product_name }}</strong> <code>{{ target.product_code }}</code></p>
+            {% endif %}
+            <form method="post" enctype="multipart/form-data" action="{{ url_for('products.cruise_import') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                {% if target %}<input type="hidden" name="product_id" value="{{ target.id }}">{% endif %}
+                <label class="form-label" for="pdfFile">代理公司的报价 PDF</label>
+                <input type="file" id="pdfFile" name="pdf_file" class="form-control" accept=".pdf,application/pdf" required>
+                <div class="form-text">上传后先预览，确认无误才会保存。扫描件或图片版 PDF 无法读取。</div>
+                <div class="d-flex align-items-center gap-3 mt-3">
+                    <button type="submit" class="btn btn-primary"><i class="fas fa-upload me-1"></i> 上传并预览</button>
+                    {% if not target %}
+                    <a href="{{ url_for('products.create_by_category', category='cruise') }}">没有 PDF，手动录入</a>
+                    {% endif %}
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

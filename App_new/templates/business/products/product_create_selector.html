@@ -105,11 +105,11 @@
                         <i class="fas fa-ship fa-3x text-secondary"></i>
                     </div>
                     <h5 class="card-title">邮轮</h5>
-                    <p class="card-text text-muted small">邮轮航线、舱房预订</p>
+                    <p class="card-text text-muted small">上传代理报价 PDF，自动读取航期和舱价</p>
                     <p class="text-muted small mb-3">
                         <span class="badge bg-light text-dark">{{ category_counts.get('cruise', {}).get('count', 0) }} 个产品</span>
                     </p>
-                    <a href="{{ url_for('products.create_by_category', category='cruise') }}" class="btn btn-secondary">
+                    <a href="{{ url_for('products.cruise_import') }}" class="btn btn-secondary">
                         <i class="fas fa-plus me-1"></i> 添加邮轮产品
                     </a>
                 </div>
