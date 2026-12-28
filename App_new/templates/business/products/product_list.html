@@ -226,6 +226,13 @@
                             </td>
                             <td>
                                 <div class="btn-group btn-group-sm">
+                                    {% if product.product_status == 'active' %}
+                                    <button type="button" class="btn btn-outline-warning text-nowrap" data-name="{{ product.product_name }}"
+                                            onclick="changeStatus(this, {{ product.id }}, 'inactive')">下架</button>
+                                    {% else %}
+                                    <button type="button" class="btn btn-success text-nowrap" data-name="{{ product.product_name }}"
+                                            onclick="changeStatus(this, {{ product.id }}, 'active')">上架</button>
+                                    {% endif %}
                                     <a href="{{ url_for('products.detail', product_id=product.id) }}"
                                        class="btn btn-outline-primary" title="查看">
                                         <i class="fas fa-eye"></i>
@@ -362,6 +369,30 @@
 
 {% block extra_js %}
 <script>
+// 上架/下架：上架后客户立即能在网站看到，先确认
+function changeStatus(btn, productId, status) {
+    const tip = status === 'active' ? '上架后客户可以在网站看到，确定上架？' : '下架后网站不再显示，确定下架？';
+    if (!confirm(tip + '\n\n' + btn.dataset.name)) return;
+    btn.disabled = true;
+    fetch('/staff/products/status/' + productId, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'X-CSRFToken': document.querySelector('meta[name="csrf-token"]')?.content || ''
+        },
+        body: 'status=' + status
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (!data.success) throw new Error(data.message);
+        location.reload();
+    })
+    .catch(error => {
+        alert('操作失败：' + error.message);
+        btn.disabled = false;
+    });
+}
+
 function confirmDelete(productId, productName) {
     document.getElementById('deleteProductName').textContent = productName;
     document.getElementById('deleteForm').action = '/staff/products/delete/' + productId;

@@ -9,6 +9,7 @@ from datetime import datetime
 import pandas as pd
 import io
 from App_new.exts import db
+from App_new.utils.decorators import staff_only
 from App_new.business.products.models import (
     ProductsUnified,
     ProductCategory,
@@ -335,8 +336,9 @@ def bulk_delete():
 
 @products_bp.route('/status/<int:product_id>', methods=['POST'])
 @login_required
+@staff_only
 def update_status(product_id):
-    """更新产品状态"""
+    """更新产品状态（上架/下架/草稿），并同步到网站前台实际读取的来源表"""
     product = ProductsUnified.query.get_or_404(product_id)
     new_status = request.form.get('status')
 
@@ -345,6 +347,16 @@ def update_status(product_id):
 
     try:
         product.product_status = new_status
+        # 前台的旅游配套和签证读各自的来源表，只改统一产品表不会生效
+        if product.ext_table_id and product.product_category == ProductCategory.TOUR:
+            from App_new.business.tour.models.Packagemodels import Product
+            source = db.session.get(Product, product.ext_table_id)
+            if source:
+                source.product_status = new_status
+        elif product.ext_table_id and product.product_category == ProductCategory.VISA:
+            source = db.session.get(VisaTypes, product.ext_table_id)
+            if source:
+                source.is_active = new_status == 'active'
         db.session.commit()
         return jsonify({'success': True, 'message': '状态更新成功'})
     except Exception as e:
