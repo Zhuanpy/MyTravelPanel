@@ -30,7 +30,7 @@ def package_export():
     if ids:
         query = ProductsUnified.query.filter(ProductsUnified.id.in_(ids)).order_by(ProductsUnified.id)
     else:
-        query, _ = filtered_products()
+        query, *_ = filtered_products()
     products = query.filter(ProductsUnified.product_category == category).all()
     if not products:
         flash('没有可导出的产品', 'error')

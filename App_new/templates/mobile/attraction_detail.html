@@ -179,6 +179,10 @@
         </div>
     </div>
 
+    {% if product.important_notes %}
+    <p style="margin: 8px 16px 0; font-size: 11px; color: #64748b; overflow-wrap: anywhere;">{{ product.important_notes }}</p>
+    {% endif %}
+
     <!-- 基本信息 -->
     <div class="info-card">
         <h1 class="product-title">{{ product.product_name }}</h1>

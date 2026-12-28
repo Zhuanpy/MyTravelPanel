@@ -28,13 +28,14 @@ from App_new.business.products.services.cruise_filter_service import (
     filter_options, match_sailings, parse_filters, summarize, to_query,
 )
 from App_new.business.products.services.cruise_quote_service import gallery_photos, quote_from_product
+from App_new.business.products.services.tour_filter_service import tour_filters
 from App_new.business.visa.models.Visamodels import VisaTypes, VisaCountries, VisaSingaporeIdentity, VisaDocuments
 
 products_bp = Blueprint('products', __name__, url_prefix='/staff/products')
 
 
 def filtered_products():
-    """按当前页面的筛选参数查询产品，返回 (query, 邮轮筛选数据或 None)；列表和导出共用"""
+    """按当前页面的筛选参数查询产品，返回 (query, 邮轮筛选数据或 None, 旅游筛选数据或 None)；列表和导出共用"""
     category = request.args.get('category', '')
     status = request.args.get('status', '')
     country = request.args.get('country', '')
@@ -72,14 +73,20 @@ def filtered_products():
         if cruise['query']:
             query = query.filter(ProductsUnified.id.in_(matched))
 
-    return query.order_by(ProductsUnified.created_at.desc()), cruise
+    # 旅游专用筛选：地区 / 代理公司。代理公司不给会员账号看
+    tour = None
+    if category == ProductCategory.TOUR:
+        conditions, tour = tour_filters(request.args, show_agent=current_user.role.name != 'member')
+        query = query.filter(*conditions)
+
+    return query.order_by(ProductsUnified.created_at.desc()), cruise, tour
 
 
 @products_bp.route('/')
 @login_required
 def index():
     """统一产品列表"""
-    query, cruise = filtered_products()
+    query, cruise, tour = filtered_products()
 
     # 分页
     pagination = query.paginate(page=request.args.get('page', 1, type=int),
@@ -109,6 +116,8 @@ def index():
         categories=ProductCategory.CHOICES,
         category_counts=category_counts,
         cruise=cruise,
+        tour=tour,
+        extra_args=(cruise or tour or {}).get('query', {}),
         countries=countries,
         current_category=request.args.get('category', ''),
         current_status=request.args.get('status', ''),
@@ -829,7 +838,9 @@ def edit_ticket(product_id):
             product.description = request.form.get('description')
             product.includes = request.form.get('includes')
             product.excludes = request.form.get('excludes')
-            product.important_notes = request.form.get('important_notes')
+            # 表单没有这一栏时不要清空（里面存着封面图片的署名）
+            if 'important_notes' in request.form:
+                product.important_notes = request.form['important_notes'].strip() or None
             product.cover_image = request.form.get('cover_image') or None
             product.updated_by = current_user.username if current_user else None
 

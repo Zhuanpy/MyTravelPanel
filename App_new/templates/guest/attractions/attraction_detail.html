@@ -74,6 +74,10 @@
                     </div>
                 </div>
 
+                {% if product.important_notes %}
+                <p class="detail-note">{{ product.important_notes }}</p>
+                {% endif %}
+
                 <!-- 产品描述 -->
                 {% if product.description %}
                 <div class="info-section">
@@ -339,6 +343,13 @@
         color: #e65100;
     }
 
+    .detail-note {
+        margin: 0.5rem 0 0;
+        padding: 0 1.5rem;
+        color: #64748b;
+        font-size: 0.75rem;
+        overflow-wrap: anywhere;
+    }
     .detail-address {
         margin-top: 0.5rem;
         font-size: 0.85rem;
