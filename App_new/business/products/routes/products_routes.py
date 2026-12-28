@@ -33,19 +33,13 @@ from App_new.business.visa.models.Visamodels import VisaTypes, VisaCountries, Vi
 products_bp = Blueprint('products', __name__, url_prefix='/staff/products')
 
 
-@products_bp.route('/')
-@login_required
-def index():
-    """统一产品列表"""
-    # 获取筛选参数
+def filtered_products():
+    """按当前页面的筛选参数查询产品，返回 (query, 邮轮筛选数据或 None)；列表和导出共用"""
     category = request.args.get('category', '')
     status = request.args.get('status', '')
     country = request.args.get('country', '')
     keyword = request.args.get('keyword', '')
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', 20, type=int)
 
-    # 构建查询
     query = ProductsUnified.query
 
     if category:
@@ -78,11 +72,18 @@ def index():
         if cruise['query']:
             query = query.filter(ProductsUnified.id.in_(matched))
 
-    # 排序
-    query = query.order_by(ProductsUnified.created_at.desc())
+    return query.order_by(ProductsUnified.created_at.desc()), cruise
+
+
+@products_bp.route('/')
+@login_required
+def index():
+    """统一产品列表"""
+    query, cruise = filtered_products()
 
     # 分页
-    pagination = query.paginate(page=page, per_page=per_page, error_out=False)
+    pagination = query.paginate(page=request.args.get('page', 1, type=int),
+                                per_page=request.args.get('per_page', 20, type=int), error_out=False)
     products = pagination.items
 
     # 统计各分类数量
@@ -109,10 +110,10 @@ def index():
         category_counts=category_counts,
         cruise=cruise,
         countries=countries,
-        current_category=category,
-        current_status=status,
-        current_country=country,
-        keyword=keyword,
+        current_category=request.args.get('category', ''),
+        current_status=request.args.get('status', ''),
+        current_country=request.args.get('country', ''),
+        keyword=request.args.get('keyword', ''),
         now=datetime.utcnow(),
     )
 

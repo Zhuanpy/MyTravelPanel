@@ -162,11 +162,23 @@
                 <span class="fw-bold">产品列表</span>
                 <span class="text-muted">（共 {{ pagination.total }} 个产品）</span>
             </div>
-            <!-- 批量删除按钮（选中产品后显示） -->
-            <button type="button" id="bulkDeleteBtn" class="btn btn-danger btn-sm ms-auto d-none"
-                    onclick="confirmBulkDelete()">
-                <i class="fas fa-trash-alt me-1"></i> 删除选中 (<span id="bulkSelectedCount">0</span>)
-            </button>
+            <div class="ms-auto d-flex gap-2">
+                <!-- 批量删除按钮（选中产品后显示） -->
+                <button type="button" id="bulkDeleteBtn" class="btn btn-danger btn-sm d-none"
+                        onclick="confirmBulkDelete()">
+                    <i class="fas fa-trash-alt me-1"></i> 删除选中 (<span id="bulkSelectedCount">0</span>)
+                </button>
+                {% if cruise %}
+                <button type="button" id="packageExport" class="btn btn-outline-primary btn-sm"
+                        data-url="{{ url_for('products.cruise_export') }}"
+                        title="勾选了产品就只导出勾选的，否则导出当前筛选出来的全部">
+                    <i class="fas fa-download me-1"></i> 导出产品
+                </button>
+                <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#packageModal">
+                    <i class="fas fa-upload me-1"></i> 导入产品
+                </button>
+                {% endif %}
+            </div>
         </div>
         <div class="card-body p-0">
             <div class="table-responsive">
@@ -371,6 +383,41 @@
         </div>
     </div>
 </div>
+
+{% if cruise %}
+<!-- 导入产品包 -->
+<div class="modal fade" id="packageModal" tabindex="-1" data-url="{{ url_for('products.cruise_import_package') }}">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">导入产品</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body">
+                <label class="form-label" for="packageFile">选择用「导出产品」得到的 zip 文件</label>
+                <input type="file" id="packageFile" class="form-control" accept=".zip">
+                <div id="packageMessage" class="mt-3"></div>
+                <div id="packagePreview" class="mt-3" hidden>
+                    <table class="table table-sm mb-2">
+                        <thead class="table-light"><tr><th>产品</th><th>航期</th><th>图片</th><th>导入方式</th></tr></thead>
+                        <tbody></tbody>
+                    </table>
+                    <div class="form-check">
+                        <input type="checkbox" class="form-check-input" id="packageStatus">
+                        <label class="form-check-label" for="packageStatus">上架/下架状态也按产品包里的</label>
+                    </div>
+                    <div class="form-text">不勾选时，已有产品保持现在的状态，新建的产品是草稿。更新会覆盖名称、价格、利润、航期和行程。</div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
+                <button type="button" id="packageConfirm" class="btn btn-success" disabled>确认导入</button>
+            </div>
+        </div>
+    </div>
+</div>
+<script src="{{ url_for('static', filename='js/cruise_package.js') }}"></script>
+{% endif %}
 
 <!-- 批量删除确认模态框 -->
 <div class="modal fade" id="bulkDeleteModal" tabindex="-1">
