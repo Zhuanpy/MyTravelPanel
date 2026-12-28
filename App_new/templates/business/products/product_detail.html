@@ -12,6 +12,13 @@
         <i class="fas fa-print me-1"></i> 打印行程报价
     </a>
     {% endif %}
+    {% if cruise_quote and cruise_quote.routes|length > 1 %}
+    <form method="post" action="{{ url_for('products.cruise_split', product_id=product.id) }}" class="d-inline"
+          onsubmit="return confirm('按路线拆分为 {{ cruise_quote.routes|length }} 个产品？\n利润、封面和上下架状态会沿用。');">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-outline-primary btn-sm"><i class="fas fa-code-branch me-1"></i>按路线拆分</button>
+    </form>
+    {% endif %}
     {% if product.product_category == 'cruise' %}
     <a href="{{ url_for('products.cruise_import', product_id=product.id) }}" class="btn btn-outline-primary btn-sm">
         <i class="fas fa-file-pdf me-1"></i> 更新报价

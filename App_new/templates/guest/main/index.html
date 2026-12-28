@@ -759,7 +759,7 @@
         <aside class="home-sidebar">
             <div class="side-box side-stats">
                 <a href="{{ url_for('public.tour_packages') }}"><b>{{ stats.tour_packages }}</b>旅游线路</a>
-                {% if stats.cruises %}<a href="#cruises"><b>{{ stats.cruises }}</b>邮轮</a>{% endif %}
+                {% if stats.cruises %}<a href="{{ url_for('public.cruises') }}"><b>{{ stats.cruises }}</b>邮轮</a>{% endif %}
                 <a href="{{ url_for('public.attractions') }}"><b>{{ stats.attractions }}</b>景点门票</a>
                 <a href="{{ url_for('public.visa_services') }}"><b>{{ stats.visa_countries }}</b>签证目的地</a>
             </div>
@@ -804,9 +804,14 @@
 {% if cruises %}
 <section class="py-5" id="cruises">
     <div class="container">
-        <div class="mb-4">
-            <h2 class="section-title">邮轮假期</h2>
-            <p class="text-muted mb-0 mt-3">新加坡登船，吃住玩一船搞定</p>
+        <div class="d-flex justify-content-between align-items-end mb-4">
+            <div>
+                <h2 class="section-title">邮轮假期</h2>
+                <p class="text-muted mb-0 mt-3">新加坡登船，吃住玩一船搞定</p>
+            </div>
+            <a href="{{ url_for('public.cruises') }}" class="btn-view-all">
+                查看全部 <i class="fas fa-arrow-right"></i>
+            </a>
         </div>
         <div class="row g-4">
             {% for c in cruises %}

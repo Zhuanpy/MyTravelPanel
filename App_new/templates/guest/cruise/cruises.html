@@ -1,0 +1,83 @@
+{% extends "guest/shared/base.html" %}
+
+{% block title %}邮轮假期 - {{ company.company_name_cn if company and company.company_name_cn else '悦行假期' }}{% endblock %}
+
+{% block extra_css %}
+<style>
+    .cruise-filter { background: #fff; border-radius: 12px; padding: 1rem 1.1rem 1.2rem; box-shadow: 0 4px 20px rgba(0,0,0,.06); margin: 0; }
+    .cruise-filter .form-label { font-size: .85rem; color: #64748b; margin-bottom: .25rem; }
+    .cruise-card { display: block; height: 100%; background: #fff; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 20px rgba(0,0,0,.06); color: #1e293b; text-decoration: none; transition: box-shadow .2s; }
+    .cruise-card:hover { box-shadow: 0 10px 30px rgba(0,0,0,.12); color: #1e293b; }
+    .cruise-card-img { height: 200px; background: linear-gradient(135deg, #06b6d4, #0891b2) center / cover; display: flex; align-items: center; justify-content: center; font-size: 3rem; color: rgba(255,255,255,.7); }
+    .cruise-card-body { padding: 1.25rem 1.4rem; }
+    .cruise-card-body h2 { font-size: 1.1rem; font-weight: 700; }
+    .cruise-card-meta { font-size: .9rem; color: #64748b; margin-bottom: .3rem; }
+    .cruise-card-meta i { color: #059669; margin-right: .3rem; }
+    .cruise-card-price { margin-top: .8rem; font-size: 1.3rem; font-weight: 700; color: #059669; }
+    .cruise-card-price small { font-size: .8rem; font-weight: 400; color: #64748b; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <h1 class="h3 fw-bold mb-1">邮轮假期</h1>
+    <p class="text-muted mb-4">新加坡登船，点击查看航期、舱型和价格</p>
+    <form method="get" class="cruise-filter row g-2 align-items-end mb-4">
+        <div class="col-6 col-lg-3">
+            <label class="form-label" for="cfCompany">邮轮公司</label>
+            <select id="cfCompany" name="company" class="form-select">
+                <option value="">全部公司</option>
+                {% for c in options.companies %}<option value="{{ c }}" {% if c == filters.company %}selected{% endif %}>{{ c }}</option>{% endfor %}
+            </select>
+        </div>
+        <div class="col-6 col-lg-3">
+            <label class="form-label" for="cfRoute">邮轮路线</label>
+            <select id="cfRoute" name="route" class="form-select">
+                <option value="">全部路线</option>
+                {% for r in options.routes %}<option value="{{ r }}" {% if r == filters.route %}selected{% endif %}>{{ r }}</option>{% endfor %}
+            </select>
+        </div>
+        <div class="col-6 col-lg-2">
+            <label class="form-label" for="cfFrom">出发日期从</label>
+            <input type="date" id="cfFrom" name="date_from" class="form-control" min="{{ today }}" value="{{ filters.date_from or '' }}">
+        </div>
+        <div class="col-6 col-lg-2">
+            <label class="form-label" for="cfTo">到</label>
+            <input type="date" id="cfTo" name="date_to" class="form-control" min="{{ today }}" value="{{ filters.date_to or '' }}">
+        </div>
+        <div class="col-12 col-lg-2 d-flex gap-2">
+            <button type="submit" class="btn btn-success flex-fill">筛选</button>
+            <a href="{{ url_for('public.cruises') }}" class="btn btn-outline-secondary">重置</a>
+        </div>
+    </form>
+    {% set filtered = filters.values()|select|list|length > 0 %}
+    {% if cruises %}
+    <div class="row g-4">
+        {% for c in cruises %}
+        <div class="col-lg-4 col-md-6">
+            <a href="{{ url_for('public.cruise_detail', product_id=c.id, **c.query) }}" class="cruise-card">
+                <div class="cruise-card-img" {% if c.image %}style="background-image: url('{{ url_for('static', filename=c.image) }}');"{% endif %}>{% if not c.image %}<i class="fas fa-ship"></i>{% endif %}</div>
+                <div class="cruise-card-body">
+                    <h2>{{ c.name }}</h2>
+                    <div class="cruise-card-meta">
+                        {% if c.ship %}<span class="me-3"><i class="fas fa-ship"></i>{{ c.ship }}</span>{% endif %}
+                        {% if c.nights %}<span><i class="fas fa-calendar-alt"></i>{{ c.nights + 1 }}天{{ c.nights }}夜</span>{% endif %}
+                    </div>
+                    {% if c.destination %}<div class="cruise-card-meta"><i class="fas fa-map-marker-alt"></i>{{ c.destination }}</div>{% endif %}
+                    {% if c.company %}<div class="cruise-card-meta"><i class="fas fa-building"></i>{{ c.company }}</div>{% endif %}
+                    {% if c.count %}<div class="cruise-card-meta"><i class="fas fa-calendar-check"></i>{{ '符合条件' if filtered else '共' }} {{ c.count }} 个航期，最近 {{ c.next_date }}</div>{% endif %}
+                    <div class="cruise-card-price">{% if c.price %}{{ c.currency }} {{ '{:,.0f}'.format(c.price) }} <small>/ 人起，不含港务费、燃油费和小费</small>{% else %}价格详询{% endif %}</div>
+                </div>
+            </a>
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="text-center text-muted py-5">
+        <i class="fas fa-ship fa-3x mb-3"></i>
+        <p>{{ '没有符合条件的邮轮，换个日期或路线试试，也可以联系我们咨询' if filtered else '暂无邮轮产品，欢迎联系我们咨询' }}</p>
+        <a href="{{ url_for('public.contact') }}" class="btn btn-success">联系我们</a>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

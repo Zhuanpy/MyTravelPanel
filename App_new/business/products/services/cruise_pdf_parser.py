@@ -228,6 +228,17 @@ def _parse_surcharges(text):
     return port_for, (float(fuel.group(1)) if fuel else None), gratuity_for
 
 
+def countries_of(routes):
+    """行程停靠的国家（中文，去重保序）"""
+    countries = []
+    for route in routes:
+        for item in route['days']:
+            name = COUNTRIES_CN.get(item['title'].rsplit(',', 1)[-1].strip())
+            if name and name not in countries:
+                countries.append(name)
+    return countries
+
+
 def parse_cruise_pdf(content, filename=''):
     """解析报价单，返回 JSON 可序列化的字典"""
     try:
@@ -359,12 +370,7 @@ def parse_cruise_pdf(content, filename=''):
     if len({r['nights'] for r in routes}) > 1:
         warnings.append('报价单里有不同晚数的航线，晚数按第一条航线填写')
     ship_cn = SHIP_NAMES_CN.get(ship, '')
-    countries = []
-    for route in routes:
-        for item in route['days']:
-            name = COUNTRIES_CN.get(item['title'].rsplit(',', 1)[-1].strip())
-            if name and name not in countries:
-                countries.append(name)
+    countries = countries_of(routes)
 
     extra_notes = [m for m in re.findall(r'^(?:Note: .+|plus .+ card members)$', text, re.M)]
     return {

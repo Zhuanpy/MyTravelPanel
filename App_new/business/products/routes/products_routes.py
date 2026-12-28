@@ -5,7 +5,8 @@
 
 from flask import Blueprint, render_template, request, jsonify, redirect, url_for, flash, send_file
 from flask_login import login_required, current_user
-from datetime import datetime
+import json
+from datetime import date, datetime
 import pandas as pd
 import io
 from App_new.exts import db
@@ -23,7 +24,10 @@ from App_new.business.products.models.products_visa_ext import ProductsVisaExt
 from App_new.business.products.models.products_ticket_ext import ProductsTicketExt, TicketType, TicketDelivery
 from App_new.business.products.models.products_ticket_variant import ProductsTicketVariant
 from App_new.business.products.services.visa_sync_service import VisaSyncService
-from App_new.business.products.services.cruise_quote_service import quote_from_product
+from App_new.business.products.services.cruise_filter_service import (
+    filter_options, match_sailings, parse_filters, summarize, to_query,
+)
+from App_new.business.products.services.cruise_quote_service import gallery_photos, quote_from_product
 from App_new.business.visa.models.Visamodels import VisaTypes, VisaCountries, VisaSingaporeIdentity, VisaDocuments
 
 products_bp = Blueprint('products', __name__, url_prefix='/staff/products')
@@ -62,6 +66,18 @@ def index():
             )
         )
 
+    # 邮轮专用筛选：公司 / 路线 / 出发日期。默认只看未出发的航期，选了起始日期则以所选为准
+    cruise = None
+    if category == ProductCategory.CRUISE:
+        filters = parse_filters(request.args)
+        since = None if filters['date_from'] else date.today()
+        cruises = ProductsUnified.query.filter_by(product_category=ProductCategory.CRUISE).all()
+        matched = {p.id: s for p in cruises if (s := match_sailings(p, filters, since)) is not None}
+        cruise = {'filters': filters, 'options': filter_options(cruises), 'query': to_query(filters),
+                  'sailings': {pid: summarize(s) for pid, s in matched.items()}}
+        if cruise['query']:
+            query = query.filter(ProductsUnified.id.in_(matched))
+
     # 排序
     query = query.order_by(ProductsUnified.created_at.desc())
 
@@ -91,6 +107,7 @@ def index():
         pagination=pagination,
         categories=ProductCategory.CHOICES,
         category_counts=category_counts,
+        cruise=cruise,
         countries=countries,
         current_category=category,
         current_status=status,
@@ -240,6 +257,12 @@ def edit(product_id):
             product.product_name = request.form.get('product_name')
             product.product_short_name = request.form.get('product_short_name')
             product.product_sub_category = request.form.get('product_sub_category')
+            if 'cover_image' in request.form:
+                product.cover_image = request.form['cover_image'].strip() or None
+            if 'gallery_image' in request.form:
+                # 表单里固定带一个空值，这样全部移除时也能清空
+                paths = [p.strip() for p in request.form.getlist('gallery_image') if p.strip()]
+                product.gallery_images = json.dumps(paths) if paths else None
             product.country = request.form.get('country')
             product.city = request.form.get('city')
             product.departure_city = request.form.get('departure_city')
@@ -264,6 +287,7 @@ def edit(product_id):
     return render_template(
         'business/products/product_form.html',
         product=product,
+        gallery=gallery_photos(product),
         categories=ProductCategory.CHOICES,
         sub_categories=ProductSubCategory.CHOICES,
         mode='edit',

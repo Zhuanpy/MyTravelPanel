@@ -742,6 +742,10 @@ def public_home():
             'currency': p.currency or 'SGD',
         })
 
+    # 获取邮轮（已上架的）
+    from App_new.business.products.services.cruise_quote_service import active_cruises
+    cruises = active_cruises()
+
     # 获取首页轮播图
     banners = HomeBanner.get_active_banners()
 
@@ -757,6 +761,7 @@ def public_home():
 
     return render_template('mobile/public_home.html',
                          company=company_info,
+                         cruises=cruises,
                          tour_packages=tour_packages,
                          visa_countries=visa_countries,
                          attractions=attractions,

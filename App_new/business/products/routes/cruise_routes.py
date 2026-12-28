@@ -15,7 +15,7 @@ from App_new.business.products.models import ProductsUnified, ProductCategory
 from App_new.business.products.services.cruise_i18n import DEFAULT_LANGUAGE, LANGUAGES, date_cn, translate, untranslated
 from App_new.business.products.services.cruise_pdf_parser import CruiseParseError, parse_cruise_pdf
 from App_new.business.products.services.cruise_quote_service import (
-    build_print, build_view, find_matching_product, load_quote, save_quote, set_markup,
+    build_print, build_view, gallery_photos, load_quote, plan_import, save_by_route, set_markup, split_product,
 )
 from App_new.utils.decorators import staff_only
 from .products_routes import products_bp
@@ -23,7 +23,7 @@ from .products_routes import products_bp
 # 预览结果签名后放在表单里带回，不落临时文件；超过 2 小时需重新上传
 PREVIEW_MAX_AGE = 2 * 3600
 MAX_PRINT_ROOMS = 6  # 报价单每间房一列，再多 A4 放不下
-EDITABLE_FIELDS = ('product_name', 'product_name_en', 'ship_cn', 'ship_en', 'country')
+EDITABLE_FIELDS = ('ship_cn', 'ship_en')
 
 
 def _serializer():
@@ -39,7 +39,7 @@ def _get_cruise_product(product_id):
 @login_required
 @staff_only
 def cruise_import():
-    """上传报价 PDF 并预览；带 product_id 时默认更新该产品"""
+    """上传报价 PDF 并预览；按路线分别对应产品，带 product_id 时只用于核对是不是同一艘船"""
     product_id = request.values.get('product_id', type=int)
     target = _get_cruise_product(product_id) if product_id else None
 
@@ -61,12 +61,18 @@ def cruise_import():
             target.cruise_ext.ship_name_en, target.cruise_ext.cruise_nights) != (quote['ship_en'], quote['nights']):
         warnings.insert(0, f"这份报价是 {quote['ship_en']} {quote['nights']} 晚，"
                            f"和要更新的产品「{target.product_name}」不是同一艘船或晚数不同")
+    plan = plan_import(quote)
+    if plan['orphans']:
+        warnings.insert(0, f"{len(plan['orphans'])} 个航期没有对应路线，不会保存：{'、'.join(plan['orphans'])}")
+    if plan['missing']:
+        warnings.append('这些已有产品的路线不在新报价里，价格不会更新，请检查是否要下架：'
+                        + '、'.join(p.product_name for p in plan['missing']))
     return render_template(
         'business/products/cruise/preview.html',
         quote=build_view(quote),
         payload=_serializer().dumps(quote),
         warnings=warnings,
-        target=target or find_matching_product(quote),
+        plan=plan,
     )
 
 
@@ -74,7 +80,7 @@ def cruise_import():
 @login_required
 @staff_only
 def cruise_import_confirm():
-    """确认入库：新建（草稿）或更新已有产品的报价"""
+    """确认入库：每条路线一个产品，已有的更新报价，没有的新建"""
     try:
         quote = _serializer().loads(request.form.get('payload', ''), max_age=PREVIEW_MAX_AGE)
     except BadData:
@@ -83,23 +89,44 @@ def cruise_import_confirm():
 
     for field in EDITABLE_FIELDS:
         quote[field] = request.form.get(field, '').strip()
-    if not quote['product_name']:
-        flash('产品名称不能为空，请重新上传', 'error')
+    if not (quote['ship_cn'] or quote['ship_en']):
+        flash('船名不能为空，请重新上传', 'error')
         return redirect(url_for('products.cruise_import'))
 
-    product_id = request.form.get('target_id', type=int)
-    product = _get_cruise_product(product_id) if product_id else None
     try:
-        product = save_quote(quote, product, current_user.username)
+        saved = save_by_route(quote, current_user.username)
+        drafts = sum(p.product_status == 'draft' for p in saved)
         db.session.commit()
     except Exception:
         db.session.rollback()
         current_app.logger.exception('邮轮报价入库失败')
         flash('入库失败，数据未改动，请查看错误日志', 'error')
-        return redirect(url_for('products.cruise_import', product_id=product_id))
+        return redirect(url_for('products.cruise_import'))
 
-    flash('报价已更新' if product_id else '邮轮产品已创建，当前为草稿，核对后再上架', 'success')
-    return redirect(url_for('products.detail', product_id=product.id))
+    flash(f'已保存 {len(saved)} 条路线' + (f'，其中 {drafts} 个是草稿，核对后再上架' if drafts else ''), 'success')
+    return redirect(url_for('products.index', category=ProductCategory.CRUISE))
+
+
+@products_bp.route('/cruise/<int:product_id>/split', methods=['POST'])
+@login_required
+@staff_only
+def cruise_split(product_id):
+    """把含多条路线的旧产品拆成每条路线一个产品"""
+    product = _get_cruise_product(product_id)
+    try:
+        saved = split_product(product, current_user.username)
+        db.session.commit()
+    except ValueError as e:
+        db.session.rollback()
+        flash(str(e), 'error')
+        return redirect(url_for('products.detail', product_id=product_id))
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception('邮轮产品拆分失败')
+        flash('拆分失败，数据未改动，请查看错误日志', 'error')
+        return redirect(url_for('products.detail', product_id=product_id))
+    flash(f'已按路线拆分为 {len(saved)} 个产品', 'success')
+    return redirect(url_for('products.index', category=ProductCategory.CRUISE))
 
 
 @products_bp.route('/cruise/<int:product_id>/markup', methods=['POST'])
@@ -173,5 +200,6 @@ def cruise_print(product_id):
             texts += [data['promo']['name'], data['promo']['note']]
         missing = untranslated(texts)
     return render_template('business/products/cruise/print.html', product=product, max_rooms=MAX_PRINT_ROOMS,
+                           show_photos=args.get('photos', '1') != '0', photos=gallery_photos(product),
                            lang=lang, languages=LANGUAGES, missing=missing,
                            translate=translate, date_cn=date_cn, **data)

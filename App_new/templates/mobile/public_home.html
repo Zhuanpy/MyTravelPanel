@@ -173,6 +173,15 @@
             position: relative;
         }
 
+        .cruise-image {
+            background: linear-gradient(135deg, #06b6d4, #0891b2) center / cover;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 36px;
+            color: rgba(255,255,255,0.7);
+        }
+
         .product-badge {
             position: absolute;
             top: 8px;
@@ -460,6 +469,12 @@
             <div class="quick-nav-icon" style="background:linear-gradient(135deg,#3b82f6,#2563eb);"><i class="fas fa-suitcase-rolling"></i></div>
             <span class="quick-nav-label">旅游配套</span>
         </a>
+        {% if cruises %}
+        <a href="{{ url_for('public.cruises') }}" class="quick-nav-item">
+            <div class="quick-nav-icon" style="background:linear-gradient(135deg,#06b6d4,#0891b2);"><i class="fas fa-ship"></i></div>
+            <span class="quick-nav-label">邮轮假期</span>
+        </a>
+        {% endif %}
         <a href="{{ url_for('mobile.attractions') }}" class="quick-nav-item">
             <div class="quick-nav-icon" style="background:linear-gradient(135deg,#f59e0b,#d97706);"><i class="fas fa-ticket-alt"></i></div>
             <span class="quick-nav-label">景点门票</span>
@@ -516,6 +531,34 @@
     </div>
     {% endif %}
 </section>
+
+<!-- 邮轮假期：有已上架邮轮时才显示；详情页为自适应页面，与电脑版共用 -->
+{% if cruises %}
+<section class="section" id="cruises">
+    <div class="section-header">
+        <h2 class="section-title">邮轮假期</h2>
+        <a href="{{ url_for('public.cruises') }}" class="section-more">查看全部 <i class="fas fa-chevron-right"></i></a>
+    </div>
+    <div class="product-scroll">
+        {% for c in cruises %}
+        <a href="{{ url_for('public.cruise_detail', product_id=c.id) }}" class="product-card">
+            <div class="product-image cruise-image" {% if c.image %}style="background-image: url('/static/{{ c.image }}');"{% endif %}>
+                {% if not c.image %}<i class="fas fa-ship"></i>{% endif %}
+                <span class="product-badge">邮轮</span>
+            </div>
+            <div class="product-body">
+                <h3 class="product-name">{{ c.name }}</h3>
+                <div class="product-meta">
+                    {% if c.ship %}<span><i class="fas fa-ship"></i>{{ c.ship }}</span>{% endif %}
+                    {% if c.nights %}<span><i class="fas fa-calendar"></i>{{ c.nights + 1 }}天{{ c.nights }}夜</span>{% endif %}
+                </div>
+                <div class="product-price">{% if c.price %}{{ c.currency }} {{ '{:,.0f}'.format(c.price) }} <small>/人起</small>{% else %}价格详询{% endif %}</div>
+            </div>
+        </a>
+        {% endfor %}
+    </div>
+</section>
+{% endif %}
 
 <!-- 景点门票 -->
 <section class="section">

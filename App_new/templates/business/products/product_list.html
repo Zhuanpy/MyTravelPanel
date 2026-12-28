@@ -98,16 +98,40 @@
                         <option value="inactive" {% if current_status == 'inactive' %}selected{% endif %}>下架</option>
                     </select>
                 </div>
-                <div class="col-md-3">
+                <div class="{{ 'col-md-2' if cruise else 'col-md-3' }}">
                     <label class="form-label">搜索</label>
                     <input type="text" name="keyword" class="form-control"
                            placeholder="产品名称/编号" value="{{ keyword }}">
                 </div>
-                <div class="col-md-3 d-flex align-items-end gap-2">
+                {% if cruise %}
+                <div class="col-md-3 order-md-1">
+                    <label class="form-label" for="cruiseCompany">邮轮公司</label>
+                    <select id="cruiseCompany" name="company" class="form-select">
+                        <option value="">全部公司</option>
+                        {% for c in cruise.options.companies %}<option value="{{ c }}" {% if c == cruise.filters.company %}selected{% endif %}>{{ c }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-3 order-md-1">
+                    <label class="form-label" for="cruiseRoute">邮轮路线</label>
+                    <select id="cruiseRoute" name="route" class="form-select">
+                        <option value="">全部路线</option>
+                        {% for r in cruise.options.routes %}<option value="{{ r }}" {% if r == cruise.filters.route %}selected{% endif %}>{{ r }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-2 order-md-1">
+                    <label class="form-label" for="cruiseFrom">出发日期从</label>
+                    <input type="date" id="cruiseFrom" name="date_from" class="form-control" value="{{ cruise.filters.date_from or '' }}">
+                </div>
+                <div class="col-md-2 order-md-1">
+                    <label class="form-label" for="cruiseTo">到</label>
+                    <input type="date" id="cruiseTo" name="date_to" class="form-control" value="{{ cruise.filters.date_to or '' }}">
+                </div>
+                {% endif %}
+                <div class="{{ 'col-md-4' if cruise else 'col-md-3' }} d-flex align-items-end gap-2 text-nowrap">
                     <button type="submit" class="btn btn-primary">
                         <i class="fas fa-search me-1"></i> 搜索
                     </button>
-                    <a href="{{ url_for('products.index') }}" class="btn btn-outline-secondary">重置</a>
+                    <a href="{{ url_for('products.index', category='cruise' if cruise else None) }}" class="btn btn-outline-secondary">重置</a>
                     {% if current_category == 'cruise' %}
                     <a href="{{ url_for('products.cruise_import') }}" class="btn btn-outline-primary ms-auto">
                         <i class="fas fa-file-pdf me-1"></i> 导入报价
@@ -175,6 +199,10 @@
                                 {% endif %}
                                 {% if product.is_featured %}
                                 <span class="badge bg-warning ms-1">推荐</span>
+                                {% endif %}
+                                {% set sail = cruise.sailings.get(product.id) if cruise else None %}
+                                {% if sail and sail.count %}
+                                <div class="small text-muted">{{ '符合条件' if cruise.query else '未出发' }} {{ sail.count }} 个航期，最近 {{ sail.next_date }}</div>
                                 {% endif %}
                             </td>
                             <td>
@@ -280,7 +308,7 @@
                 <ul class="pagination mb-0 justify-content-center">
                     {% if pagination.has_prev %}
                     <li class="page-item">
-                        <a class="page-link" href="{{ url_for('products.index', page=pagination.prev_num, category=current_category, country=current_country, status=current_status, keyword=keyword) }}">
+                        <a class="page-link" href="{{ url_for('products.index', page=pagination.prev_num, category=current_category, country=current_country, status=current_status, keyword=keyword, **(cruise.query if cruise else {})) }}">
                             上一页
                         </a>
                     </li>
@@ -294,7 +322,7 @@
                             </li>
                             {% else %}
                             <li class="page-item">
-                                <a class="page-link" href="{{ url_for('products.index', page=page_num, category=current_category, country=current_country, status=current_status, keyword=keyword) }}">
+                                <a class="page-link" href="{{ url_for('products.index', page=page_num, category=current_category, country=current_country, status=current_status, keyword=keyword, **(cruise.query if cruise else {})) }}">
                                     {{ page_num }}
                                 </a>
                             </li>
@@ -306,7 +334,7 @@
 
                     {% if pagination.has_next %}
                     <li class="page-item">
-                        <a class="page-link" href="{{ url_for('products.index', page=pagination.next_num, category=current_category, country=current_country, status=current_status, keyword=keyword) }}">
+                        <a class="page-link" href="{{ url_for('products.index', page=pagination.next_num, category=current_category, country=current_country, status=current_status, keyword=keyword, **(cruise.query if cruise else {})) }}">
                             下一页
                         </a>
                     </li>

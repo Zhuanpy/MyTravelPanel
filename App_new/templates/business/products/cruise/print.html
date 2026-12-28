@@ -53,6 +53,14 @@
         .dense .total td { font-size: 12px; }
         ul { padding-left: 18px; }
         .small { font-size: 11.5px; color: #444; }
+        .banner { display: block; width: 100%; height: 210px; object-fit: cover; margin-top: 12px; }
+        /* 一行照片等高：宽度按各自的长宽比分配 */
+        .photos { display: flex; gap: 8px; margin-top: 8px; break-inside: avoid; }
+        .photos figure { min-width: 0; max-width: 50%; }
+        .photos img { display: block; width: 100%; max-height: 190px; object-fit: cover; }
+        .photos figcaption { font-size: 11px; line-height: 1.35; margin-top: 4px; }
+        .photos .zh { display: block; }
+        .keep { break-inside: avoid; }
         [contenteditable]:hover, [contenteditable]:focus { outline: 1px dashed #9ca3af; }
 
         @page { size: A4; margin: 10mm 12mm; }
@@ -97,6 +105,12 @@
                 <option value="0" {% if not show_price %}selected{% endif %}>只打印行程</option>
             </select>
         </label>
+        <label class="field">图片
+            <select name="photos">
+                <option value="1">打印图片</option>
+                <option value="0" {% if not show_photos %}selected{% endif %}>不打印图片</option>
+            </select>
+        </label>
         <div class="rooms">
             {% for r in rooms %}
             <div class="room">
@@ -138,6 +152,10 @@
     </div>
     <div class="rule"><span style="border-color:#EE9420"></span><span style="border-color:#5C9D33"></span><span style="border-color:#1573B5"></span></div>
 
+    {% if show_photos and product.cover_image %}
+    <img class="banner" src="{{ url_for('static', filename=product.cover_image) }}" alt="{{ quote.ship_en }}" onerror="this.remove()">
+    {% endif %}
+
     <h1>{% if route %}{{ t(route.name_en, route.name_cn) }}{% else %}{{ t(product.product_name_en, product.product_name) }}{% endif %}</h1>
     <div class="facts">
         <div><b>{{ t('Ship', '船名') }}:</b> {{ t(quote.ship_en, quote.ship_cn) }}{% if quote.company %} ({{ auto(quote.company) }}){% endif %}</div>
@@ -157,7 +175,25 @@
     </table>
     {% if sailing.note %}<div class="small" style="margin-top: 6px;" contenteditable="true"><b>{{ t('Please note', '请注意') }}:</b> {{ auto(sailing.note) }}</div>{% endif %}
 
+    {% if show_photos and photos %}
+    <div class="keep">
+        <h2>{{ t('On board', '船上设施与服务') }}</h2>
+        {% for row in photos|batch(4) %}
+        <div class="photos">
+            {% for g in row %}
+            <figure style="flex: {{ g.ratio }} 1 0;">
+                <img src="{{ url_for('static', filename=g.path) }}" alt="{{ g.title_en }}" style="aspect-ratio: {{ g.ratio }};" onerror="this.closest('figure').remove()">
+                {% if g.title_en or g.title_cn %}<figcaption>{{ t(g.title_en or g.title_cn, g.title_cn) }}</figcaption>{% endif %}
+            </figure>
+            {% endfor %}
+        </div>
+        {% endfor %}
+        <div class="small" style="margin-top: 4px;">{{ t('Photos are for reference only.', '图片仅供参考。') }}</div>
+    </div>
+    {% endif %}
+
     {% if prices %}
+    <div class="keep">
     {% macro cabin_name(c) %}{{ t(c.name_en|replace('Dlx', 'Deluxe'), c.name_cn) }}{% endmacro %}
     {% macro guests_text(n) %}{{ t(n ~ (' guest' if n == 1 else ' guests'), n ~ ' 人') }}{% endmacro %}
     {% macro amount_row(label, key, cls='') %}
@@ -192,6 +228,7 @@
         {% if promo_until %}<div>{{ t('Valid for bookings until ' ~ promo_until.day ~ ' ' ~ promo_until.strftime('%b %Y') ~ '.', '优惠订位截止：' ~ date_cn(promo_until)) }}</div>{% endif %}
         <div>{{ t('Prices are subject to availability at the time of booking.', '价格以订位时的实际供应为准。') }}</div>
         {% if promo.note %}<div>{{ auto(promo.note) }}</div>{% endif %}
+    </div>
     </div>
     {% endif %}
 

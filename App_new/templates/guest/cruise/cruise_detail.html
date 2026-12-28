@@ -29,7 +29,18 @@
     .cruise-route .day { display: flex; gap: .8rem; padding: .3rem 0; }
     .cruise-route .day > span { flex: 0 0 3.5rem; color: #059669; font-weight: 600; }
     .cruise-card li { margin-bottom: .25rem; }
-    @media (max-width: 768px) { .cruise-card { padding: 20px; } .cruise-card h1 { font-size: 1.35rem; } }
+    .cruise-route-sm { display: none; }
+    .cruise-date { font-size: .82rem; border: 1px solid #e2e8f0; border-radius: 6px; padding: .2rem .6rem; }
+    .cruise-date[hidden] { display: none; }
+    /* 手机上航线并到日期下面，价格不用滑动就能看到 */
+    @media (max-width: 768px) {
+        .cruise-card { padding: 20px; }
+        .cruise-card h1 { font-size: 1.35rem; }
+        .cruise-table th:nth-child(2), .cruise-table td:nth-child(2) { display: none; }
+        .cruise-table td:first-child { white-space: normal; min-width: 8.5rem; }
+        .cruise-table th, .cruise-table td { padding: .6rem .45rem; }
+        .cruise-route-sm { display: block; }
+    }
 </style>
 {% endblock %}
 
@@ -50,14 +61,28 @@
         {% if product.cover_image %}<img class="cruise-cover" src="{{ url_for('static', filename=product.cover_image) }}" alt="{{ product.product_name }}">{% endif %}
         {% if product.description %}<p class="mt-3">{{ product.description }}</p>{% endif %}
 
-        {% if cruise.tables %}
+        {% if cruise.tables or cruise.unpriced %}
         <h2>航期与价格</h2>
-        {% if cruise.routes|length > 1 %}
-        <select id="cruiseRoute" class="form-select mb-2" style="max-width: 340px;" aria-label="航线">
-            <option value="">全部航线</option>
-            {% for r in cruise.routes %}<option value="{{ r.symbol }}">{{ route_name(r) }}</option>{% endfor %}
-        </select>
-        {% endif %}
+        <div class="row g-2 mb-2">
+            <div class="col-12 col-md-5">
+                <label class="cruise-sub" for="cruiseRoute">航线</label>
+                <select id="cruiseRoute" class="form-select">
+                    <option value="">全部航线</option>
+                    {% for r in cruise.routes %}<option value="{{ r.symbol }}" {% if filters.route and r.label == filters.route %}selected{% endif %}>{{ route_name(r) }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="cruise-sub" for="cruiseFrom">出发日期从</label>
+                <input type="date" id="cruiseFrom" class="form-control" value="{{ filters.date_from or '' }}">
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="cruise-sub" for="cruiseTo">到</label>
+                <input type="date" id="cruiseTo" class="form-control" value="{{ filters.date_to or '' }}">
+            </div>
+            <div class="col-12 col-md-1 d-flex align-items-end">
+                <button type="button" id="cruiseReset" class="btn btn-outline-secondary text-nowrap">重置</button>
+            </div>
+        </div>
         <p class="cruise-sub">每人船费（{{ product.currency or 'SGD' }}）。「2 人一间全包」已含港务费、燃油费和小费，其中燃油费和小费在船上付。实际舱位和价格以确认时为准。</p>
         {% for t in cruise.tables %}
         <div class="fw-semibold mt-3 mb-1">{{ cn(t.name) }}{% if t.until %} <span class="cruise-sub">订位截止 {{ t.until }}</span>{% endif %}</div>
@@ -67,8 +92,8 @@
                 <thead><tr><th>出发日期</th><th>航线</th>{% for c in t.cabins %}<th>{{ c.name_cn or c.name_en }}</th>{% endfor %}</tr></thead>
                 <tbody>
                     {% for r in t.rows %}
-                    <tr data-route="{{ r.symbol }}">
-                        <td>{{ r.date }}</td>
+                    <tr data-route="{{ r.symbol }}" data-date="{{ r.date }}">
+                        <td>{{ r.date }}<div class="cruise-sub cruise-route-sm">{{ route_name(r.route) }}{% if r.note %}<br>{{ cn(r.note) }}{% endif %}</div></td>
                         <td class="text-wrap">{{ route_name(r.route) }}{% if r.note %}<div class="cruise-sub">{{ cn(r.note) }}</div>{% endif %}</td>
                         {% for c in r.cells %}
                         <td>{% if c %}<b>{{ money(c.first) }}</b>
@@ -79,10 +104,20 @@
                         {% endfor %}
                     </tr>
                     {% endfor %}
+                    <tr class="cruise-empty" hidden><td colspan="{{ t.cabins|length + 2 }}" class="cruise-sub" style="display: table-cell;">这个优惠没有符合条件的航期</td></tr>
                 </tbody>
             </table>
         </div>
         {% endfor %}
+        {% endif %}
+
+        {% if cruise.unpriced %}
+        <div id="cruiseUnpriced" class="mt-4">
+            <div class="fw-semibold mb-2">以下航期价格详询</div>
+            <div class="d-flex flex-wrap gap-2">
+                {% for u in cruise.unpriced %}<span class="cruise-date" data-route="{{ u.symbol }}" data-date="{{ u.date }}">{{ u.date }}　{{ route_name(u.route) }}</span>{% endfor %}
+            </div>
+        </div>
         {% endif %}
 
         {% if cruise.routes %}
@@ -109,11 +144,29 @@
 </div>
 <script>
 (function () {
-    const select = document.getElementById('cruiseRoute');
-    if (!select) return;
-    select.addEventListener('change', () => document.querySelectorAll('#cruiseDetail [data-route]').forEach(el => {
-        el.hidden = select.value !== '' && el.dataset.route !== select.value;
-    }));
+    const root = document.getElementById('cruiseDetail');
+    const [route, from, to] = ['cruiseRoute', 'cruiseFrom', 'cruiseTo'].map(id => document.getElementById(id));
+    if (!route) return;
+
+    // 航线和日期同时生效；行程卡片没有日期，只按航线筛选
+    function applyFilter() {
+        root.querySelectorAll('[data-route]').forEach(el => {
+            const day = el.dataset.date;
+            el.hidden = (route.value !== '' && el.dataset.route !== route.value)
+                || (!!day && ((from.value !== '' && day < from.value) || (to.value !== '' && day > to.value)));
+        });
+        root.querySelectorAll('.cruise-empty').forEach(el => {
+            el.hidden = el.parentElement.querySelector('tr[data-date]:not([hidden])') !== null;
+        });
+        const unpriced = document.getElementById('cruiseUnpriced');
+        if (unpriced) unpriced.hidden = unpriced.querySelector('[data-date]:not([hidden])') === null;
+    }
+    [route, from, to].forEach(el => el.addEventListener('change', applyFilter));
+    document.getElementById('cruiseReset').addEventListener('click', () => {
+        route.value = from.value = to.value = '';
+        applyFilter();
+    });
+    applyFilter();  // 从列表页带着筛选条件进来时立即生效
 })();
 </script>
 {% endblock %}

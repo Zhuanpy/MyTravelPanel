@@ -173,19 +173,8 @@ def index():
         })
 
     # 获取邮轮（已上架的，最多6个）
-    from App_new.business.products.services.cruise_quote_service import public_price
-    cruises = []
-    for p in ProductsUnified.query.filter(
-        ProductsUnified.product_category == 'cruise',
-        ProductsUnified.product_status == 'active',
-    ).order_by(ProductsUnified.is_featured.desc(), ProductsUnified.sort_order, ProductsUnified.created_at.desc()).limit(6):
-        ext = p.cruise_ext
-        cruises.append({
-            'id': p.id, 'name': p.product_name, 'image': p.cover_image, 'destination': p.destination,
-            'currency': p.currency or 'SGD', 'price': public_price(p),
-            'ship': (ext.ship_name or ext.ship_name_en) if ext else None,
-            'nights': ext.cruise_nights if ext else None,
-        })
+    from App_new.business.products.services.cruise_quote_service import active_cruises
+    cruises = active_cruises()
 
     # 获取首页轮播图
     banners = HomeBanner.get_active_banners()
@@ -1158,10 +1147,24 @@ def get_visa_documents(visa_type, identity):
         }), 500
 
 
+@public.route('/cruises')
+def cruises():
+    """邮轮列表页（自适应，手机和电脑共用）"""
+    from App_new.business.products.services.cruise_filter_service import filter_options, parse_filters
+    from App_new.business.products.services.cruise_quote_service import active_cruise_products, cruise_cards
+    products = active_cruise_products()
+    filters = parse_filters(request.args)
+    return render_template('guest/cruise/cruises.html', cruises=cruise_cards(products, filters),
+                           filters=filters, options=filter_options(products, since=date.today()),
+                           today=date.today(),
+                           company=CompanyInfo.query.first())
+
+
 @public.route('/cruise/<int:product_id>')
 def cruise_detail(product_id):
     """邮轮详情页（只展示售价）"""
     from App_new.business.products.models import ProductsUnified
+    from App_new.business.products.services.cruise_filter_service import parse_filters
     from App_new.business.products.services.cruise_i18n import translate
     from App_new.business.products.services.cruise_quote_service import build_public, public_price
 
@@ -1174,7 +1177,7 @@ def cruise_detail(product_id):
     product.view_count = (product.view_count or 0) + 1
     db.session.commit()
     return render_template('guest/cruise/cruise_detail.html', product=product,
-                           cruise=build_public(product) or {}, price=public_price(product), translate=translate,
+                           filters=parse_filters(request.args), cruise=build_public(product) or {}, price=public_price(product), translate=translate,
                            company=CompanyInfo.query.first())
 
 

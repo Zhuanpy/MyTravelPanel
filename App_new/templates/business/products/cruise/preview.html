@@ -19,29 +19,22 @@
         <input type="hidden" name="payload" value="{{ payload }}">
         <div class="card-body">
             <div class="row g-3">
-                <div class="col-md-6">
-                    <label class="form-label" for="targetId">保存到</label>
-                    <select name="target_id" id="targetId" class="form-select">
-                        {% if target %}
-                        <option value="{{ target.id }}" selected>更新已有产品：{{ target.product_code }} {{ target.product_name }}</option>
-                        {% endif %}
-                        <option value="">新建产品（草稿）</option>
-                    </select>
-                    {% if target %}
-                    <div class="form-text">更新会替换航期、舱价、行程和费用说明；产品名称、利润设置、描述和上下架状态不变，售价按利润重算。</div>
-                    {% endif %}
-                </div>
-                <div class="col-md-6">
-                    <label class="form-label" for="country">国家/地区</label>
-                    <input type="text" id="country" name="country" class="form-control" maxlength="100" value="{{ quote.country }}">
-                </div>
-                <div class="col-md-6">
-                    <label class="form-label" for="productName">产品名称（新建时使用）</label>
-                    <input type="text" id="productName" name="product_name" class="form-control" maxlength="200" required value="{{ quote.product_name }}">
-                </div>
-                <div class="col-md-6">
-                    <label class="form-label" for="productNameEn">英文名称（新建时使用）</label>
-                    <input type="text" id="productNameEn" name="product_name_en" class="form-control" maxlength="200" value="{{ quote.product_name_en }}">
+                <div class="col-12">
+                    <div class="form-label">每条路线保存为一个产品</div>
+                    <table class="table table-sm mb-1">
+                        <thead class="table-light"><tr><th>路线</th><th>航期</th><th>保存方式</th></tr></thead>
+                        <tbody>
+                            {% for part, product in plan['items'] %}
+                            <tr>
+                                <td>{{ part.product_name }}<div class="small text-muted">{{ part.product_name_en }}</div></td>
+                                <td>{{ part.sailings|length }}</td>
+                                <td>{% if product %}更新 {{ product.product_code }}{% if product is sameas plan.legacy %}（原来含多条路线，改为只保留这一条）{% endif %}
+                                    {% else %}新建（{{ '草稿' if not plan.legacy or plan.legacy.product_status == 'draft' else '状态与原产品相同' }}）{% endif %}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                    <div class="form-text">更新会替换航期、舱价、行程和费用说明；已拆分产品的名称、利润、描述、封面和上下架状态不变，售价按利润重算。新建的路线沿用同船产品的利润和封面。</div>
                 </div>
                 <div class="col-md-6">
                     <label class="form-label" for="shipCn">船名（中文）</label>

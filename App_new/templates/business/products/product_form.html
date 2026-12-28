@@ -118,6 +118,50 @@
                     </div>
                 </div>
 
+                {% if mode == 'edit' %}
+                <!-- 封面图 -->
+                <div class="card">
+                    <div class="card-header bg-light">
+                        <h6 class="mb-0"><i class="fas fa-image text-primary me-1"></i>封面图</h6>
+                    </div>
+                    <div class="card-body d-flex align-items-center gap-3">
+                        <input type="hidden" name="cover_image" id="coverImagePath" value="{{ product.cover_image or '' }}">
+                        <img id="coverImagePreview" alt="封面图" class="rounded border" style="width: 200px; height: 130px; object-fit: cover;"
+                             {% if product.cover_image %}src="{{ url_for('static', filename=product.cover_image) }}"{% else %}hidden{% endif %}>
+                        <div id="coverImageEmpty" class="rounded border text-muted d-flex align-items-center justify-content-center {% if product.cover_image %}d-none{% endif %}"
+                             style="width: 200px; height: 130px;">暂无封面图</div>
+                        <div>
+                            <button type="button" id="coverImagePick" class="btn btn-outline-primary btn-sm"><i class="fas fa-images me-1"></i>从图片库选择</button>
+                            <button type="button" id="coverImageClear" class="btn btn-outline-secondary btn-sm">清除</button>
+                            <div class="form-text">新图片可以在图片库里上传后再选，选好后要点保存</div>
+                        </div>
+                    </div>
+                </div>
+                {% if product.product_category == 'cruise' %}
+                <!-- 船上照片 -->
+                <div class="card">
+                    <div class="card-header bg-light">
+                        <h6 class="mb-0"><i class="fas fa-images text-primary me-1"></i>船上照片（印在行程报价单上）</h6>
+                    </div>
+                    <div class="card-body">
+                        <input type="hidden" name="gallery_image" value="">
+                        <div id="galleryList" class="d-flex flex-wrap gap-2 mb-2">
+                            {% for g in gallery %}
+                            <div class="gallery-item text-center" style="width: 120px;">
+                                <input type="hidden" name="gallery_image" value="{{ g.path }}">
+                                <img src="{{ url_for('static', filename=g.path) }}" alt="" class="rounded border" style="width: 120px; height: 80px; object-fit: cover;">
+                                <div class="small text-truncate">{{ g.title_cn or g.title_en or '无说明' }}</div>
+                                <button type="button" class="btn btn-link btn-sm p-0 text-danger">移除</button>
+                            </div>
+                            {% endfor %}
+                        </div>
+                        <button type="button" id="galleryPick" class="btn btn-outline-primary btn-sm"><i class="fas fa-images me-1"></i>从图片库添加</button>
+                        <div class="form-text">建议 4 张。照片说明用图片库里的标题，写成「English / 中文」会按打印语言显示</div>
+                    </div>
+                </div>
+                {% endif %}
+                {% endif %}
+
                 <!-- 描述信息 -->
                 <div class="card">
                     <div class="card-header bg-light">
@@ -231,5 +275,58 @@ document.getElementById('categorySelect')?.addEventListener('change', function()
         });
     }
 });
+
+// 封面图：图片库在新窗口打开，选中后用 message 传回路径
+(function () {
+    const input = document.getElementById('coverImagePath');
+    if (!input) return;
+    const preview = document.getElementById('coverImagePreview');
+
+    function setCover(path) {
+        input.value = path;
+        preview.hidden = !path;
+        if (path) preview.src = {{ url_for('static', filename='') | tojson }} + path;
+        document.getElementById('coverImageEmpty').classList.toggle('d-none', !!path);
+    }
+    document.getElementById('coverImagePick').addEventListener('click', () => {
+        window.open({{ url_for('staff.image_library', type='cover') | tojson }}, 'ImageLibrary', 'width=1200,height=800,scrollbars=yes,resizable=yes');
+    });
+    document.getElementById('coverImageClear').addEventListener('click', () => setCover(''));
+    window.addEventListener('message', event => {
+        if (event.origin === window.location.origin && event.data && event.data.type === 'image_selected') {
+            setCover(event.data.image_path);
+        }
+    });
+})();
+
+// 船上照片：图片库多选
+(function () {
+    const list = document.getElementById('galleryList');
+    if (!list) return;
+    list.addEventListener('click', event => {
+        if (event.target.closest('button')) event.target.closest('.gallery-item').remove();
+    });
+    document.getElementById('galleryPick').addEventListener('click', () => {
+        window.open({{ url_for('staff.image_library', type='gallery') | tojson }}, 'ImageLibrary', 'width=1200,height=800,scrollbars=yes,resizable=yes');
+    });
+
+    function addPhoto(path, title) {
+        const item = document.createElement('div');
+        item.className = 'gallery-item text-center';
+        item.style.width = '120px';
+        item.innerHTML = '<input type="hidden" name="gallery_image"><img alt="" class="rounded border" style="width: 120px; height: 80px; object-fit: cover;">'
+            + '<div class="small text-truncate"></div><button type="button" class="btn btn-link btn-sm p-0 text-danger">移除</button>';
+        item.querySelector('input').value = path;
+        item.querySelector('img').src = {{ url_for('static', filename='') | tojson }} + path;
+        item.querySelector('div').textContent = title || '无说明';
+        list.appendChild(item);
+    }
+    window.addEventListener('message', event => {
+        if (event.origin !== window.location.origin || !event.data
+            || event.data.type !== 'images_multi_selected' || event.data.selectType !== 'gallery') return;
+        const existing = [...list.querySelectorAll('input')].map(i => i.value);
+        event.data.images.filter(i => !existing.includes(i.path)).forEach(i => addPhoto(i.path, i.title));
+    });
+})();
 </script>
 {% endblock %}
