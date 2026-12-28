@@ -188,25 +188,87 @@
     }
     
     /* ==================== 旅游产品卡片 ==================== */
-    /* 精选产品 + 右侧栏 */
-    .home-layout {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) 300px;
-        gap: 1.5rem;
-        align-items: start;
+    /* 浮动窗口：两侧留白放得下时默认展开，否则收成右侧边缘的标签 */
+    .float-panel {
+        display: none;
+        position: fixed;
+        /* 在导航栏（约 60px）以下的区域垂直居中 */
+        top: calc(50% + 30px);
+        right: 16px;
+        transform: translateY(-50%);
+        z-index: 1020;
+        width: 256px;
+        max-height: calc(100vh - 108px);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        background: white;
+        border-radius: 16px;
+        box-shadow: 0 8px 30px rgba(15,23,42,0.16);
     }
 
-    .home-sidebar {
+    .float-panel.open {
+        display: block;
+    }
+
+    .float-panel-head {
+        position: sticky;
+        top: 0;
+        z-index: 1;
         display: flex;
-        flex-direction: column;
-        gap: 1.25rem;
+        justify-content: space-between;
+        align-items: center;
+        padding: 0.5rem 0.5rem 0.5rem 1.1rem;
+        background: #059669;
+        color: white;
+        font-weight: 600;
+    }
+
+    .float-panel-head button {
+        width: 32px;
+        height: 32px;
+        border: 0;
+        background: none;
+        color: white;
+    }
+
+    .float-tab {
+        position: fixed;
+        top: calc(50% + 30px);
+        right: 0;
+        transform: translateY(-50%);
+        z-index: 1020;
+        padding: 0.8rem 0.45rem;
+        border: 0;
+        border-radius: 10px 0 0 10px;
+        background: #059669;
+        color: white;
+        font-size: 0.9rem;
+        line-height: 1.2;
+        writing-mode: vertical-rl;
+        letter-spacing: 0.15em;
+        box-shadow: 0 4px 16px rgba(15,23,42,0.2);
+    }
+
+    .float-panel.open + .float-tab {
+        display: none;
+    }
+
+    /* 内容区 1320px + 右侧窗口所需的留白 */
+    @media (min-width: 1880px) {
+        .float-panel:not(.closed) {
+            display: block;
+        }
+        .float-panel:not(.closed) + .float-tab {
+            display: none;
+        }
     }
 
     .side-box {
-        background: white;
-        border-radius: 16px;
-        padding: 1.1rem 1.25rem;
-        box-shadow: 0 4px 20px rgba(0,0,0,0.05);
+        padding: 0.9rem 1.1rem;
+    }
+
+    .side-box + .side-box {
+        border-top: 1px solid #e2e8f0;
     }
 
     .side-box-head {
@@ -238,7 +300,8 @@
 
     .side-stats a {
         color: #64748b;
-        font-size: 0.8rem;
+        font-size: 0.75rem;
+        white-space: nowrap;
         text-decoration: none;
     }
 
@@ -594,12 +657,6 @@
     }
     
     /* ==================== 响应式 ==================== */
-    @media (max-width: 1199px) {
-        .home-layout {
-            grid-template-columns: minmax(0, 1fr);
-        }
-    }
-
     @media (max-width: 991px) {
         .visa-grid {
             grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
@@ -700,8 +757,6 @@
             </a>
         </div>
         
-        <div class="home-layout">
-        <div>
         {% if tour_packages %}
         <div class="row g-4">
             {% for package in tour_packages %}
@@ -753,50 +808,6 @@
             <a href="{{ url_for('public.contact') }}" class="btn-view-all">联系我们定制行程</a>
         </div>
         {% endif %}
-        </div>
-
-        <!-- 右侧栏：统计 + 下方版块没有展示的门票和签证 -->
-        <aside class="home-sidebar">
-            <div class="side-box side-stats">
-                <a href="{{ url_for('public.tour_packages') }}"><b>{{ stats.tour_packages }}</b>旅游线路</a>
-                {% if stats.cruises %}<a href="{{ url_for('public.cruises') }}"><b>{{ stats.cruises }}</b>邮轮</a>{% endif %}
-                <a href="{{ url_for('public.attractions') }}"><b>{{ stats.attractions }}</b>景点门票</a>
-                <a href="{{ url_for('public.visa_services') }}"><b>{{ stats.visa_countries }}</b>签证目的地</a>
-            </div>
-
-            {% if more_attractions %}
-            <div class="side-box">
-                <div class="side-box-head">
-                    <h3>更多门票</h3>
-                    <a href="{{ url_for('public.attractions') }}">全部</a>
-                </div>
-                {% for item in more_attractions %}
-                <a href="{{ url_for('public.attraction_detail', product_id=item.id) }}" class="side-ticket">
-                    <span class="side-ticket-img lazy-bg" {% if item.cover_image %}data-bg="{{ url_for('static', filename=item.cover_image) }}"{% endif %}>{% if not item.cover_image %}<i class="fas fa-ticket-alt"></i>{% endif %}</span>
-                    <span class="side-ticket-text">
-                        <span class="side-ticket-name d-block">{{ item.name }}</span>
-                        <span class="side-ticket-price">{% if item.min_price %}{{ item.currency }} {{ "%.0f"|format(item.min_price) }} / 人起{% else %}价格详询{% endif %}</span>
-                    </span>
-                </a>
-                {% endfor %}
-            </div>
-            {% endif %}
-
-            {% if more_visa_countries %}
-            <div class="side-box">
-                <div class="side-box-head">
-                    <h3>更多签证</h3>
-                    <a href="{{ url_for('public.visa_services') }}">全部</a>
-                </div>
-                <div class="side-visas">
-                    {% for country in more_visa_countries %}
-                    <a href="{{ url_for('public.visa_services_by_country', country_name=country.name) }}">{{ country.name }}</a>
-                    {% endfor %}
-                </div>
-            </div>
-            {% endif %}
-        </aside>
-        </div>
     </div>
 </section>
 
@@ -962,10 +973,84 @@
         {% endif %}
     </div>
 </section>
+
+<!-- 浮动窗口：统计 + 上方版块没有展示的门票和签证 -->
+<aside class="float-panel" id="floatPanel" aria-label="更多产品">
+    <div class="float-panel-head">
+        更多产品
+        <button type="button" id="floatClose" aria-label="收起"><i class="fas fa-times"></i></button>
+    </div>
+    <div class="side-box side-stats">
+        <a href="{{ url_for('public.tour_packages') }}"><b>{{ stats.tour_packages }}</b>旅游线路</a>
+        {% if stats.cruises %}<a href="{{ url_for('public.cruises') }}"><b>{{ stats.cruises }}</b>邮轮</a>{% endif %}
+        <a href="{{ url_for('public.attractions') }}"><b>{{ stats.attractions }}</b>景点门票</a>
+        <a href="{{ url_for('public.visa_services') }}"><b>{{ stats.visa_countries }}</b>签证</a>
+    </div>
+
+    {% if more_attractions %}
+    <div class="side-box">
+        <div class="side-box-head">
+            <h3>更多门票</h3>
+            <a href="{{ url_for('public.attractions') }}">全部</a>
+        </div>
+        {% for item in more_attractions %}
+        <a href="{{ url_for('public.attraction_detail', product_id=item.id) }}" class="side-ticket">
+            <span class="side-ticket-img lazy-bg" {% if item.cover_image %}data-bg="{{ url_for('static', filename=item.cover_image) }}"{% endif %}>{% if not item.cover_image %}<i class="fas fa-ticket-alt"></i>{% endif %}</span>
+            <span class="side-ticket-text">
+                <span class="side-ticket-name d-block">{{ item.name }}</span>
+                <span class="side-ticket-price">{% if item.min_price %}{{ item.currency }} {{ "%.0f"|format(item.min_price) }} / 人起{% else %}价格详询{% endif %}</span>
+            </span>
+        </a>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if more_visa_countries %}
+    <div class="side-box">
+        <div class="side-box-head">
+            <h3>更多签证</h3>
+            <a href="{{ url_for('public.visa_services') }}">全部</a>
+        </div>
+        <div class="side-visas">
+            {% for country in more_visa_countries %}
+            <a href="{{ url_for('public.visa_services_by_country', country_name=country.name) }}">{{ country.name }}</a>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+</aside>
+<button type="button" class="float-tab" id="floatTab" aria-controls="floatPanel">更多产品</button>
 {% endblock %}
 
 {% block extra_js %}
 <script>
+// 浮动窗口：收起状态在本次浏览中保留；窄屏展开时点空白处或按 Esc 收起
+document.addEventListener('DOMContentLoaded', function() {
+    const panel = document.getElementById('floatPanel');
+    const tab = document.getElementById('floatTab');
+    const isWide = () => window.matchMedia('(min-width: 1880px)').matches;
+
+    function toggle(open) {
+        panel.classList.toggle('open', open);
+        panel.classList.toggle('closed', !open);
+        if (isWide()) {
+            try { sessionStorage.setItem('floatPanelClosed', open ? '' : '1'); } catch (e) { /* 隐私模式下不保存 */ }
+        }
+    }
+    try {
+        if (sessionStorage.getItem('floatPanelClosed')) panel.classList.add('closed');
+    } catch (e) { /* 同上 */ }
+
+    tab.addEventListener('click', () => toggle(true));
+    document.getElementById('floatClose').addEventListener('click', () => toggle(false));
+    document.addEventListener('click', event => {
+        if (!isWide() && panel.classList.contains('open') && !panel.contains(event.target) && event.target !== tab) toggle(false);
+    });
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && panel.classList.contains('open')) toggle(false);
+    });
+});
+
 // 背景图片懒加载
 document.addEventListener('DOMContentLoaded', function() {
     var lazyBgs = document.querySelectorAll('.lazy-bg[data-bg]');
