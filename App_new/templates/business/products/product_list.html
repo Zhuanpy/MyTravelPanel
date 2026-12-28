@@ -7,6 +7,16 @@
 <div class="container py-4">
     <!-- 分类统计卡片 -->
     <style>
+        /* Tailwind forms 会盖掉 Bootstrap 开关的圆点位置和大小，这里写明 */
+        .form-switch .form-check-input[role="switch"] {
+            width: 2.2em; height: 1.2em; cursor: pointer;
+            background: #cbd5e1 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3E%3Ccircle r='3' fill='%23fff'/%3E%3C/svg%3E") left center / contain no-repeat !important;
+            border-color: #cbd5e1 !important;
+        }
+        .form-switch .form-check-input[role="switch"]:checked {
+            background-color: #198754 !important; background-position: right center !important;
+            border-color: #198754 !important;
+        }
         .cat-bar {
             display: flex;
             gap: 0;
@@ -244,23 +254,16 @@
                                 {% endif %}
                             </td>
                             <td>
-                                {% if product.product_status == 'active' %}
-                                <a href="{{ url_for('products.index', status='active') }}" class="badge bg-success text-decoration-none">上架</a>
-                                {% elif product.product_status == 'draft' %}
-                                <a href="{{ url_for('products.index', status='draft') }}" class="badge bg-secondary text-decoration-none">草稿</a>
-                                {% else %}
-                                <a href="{{ url_for('products.index', status='inactive') }}" class="badge bg-warning text-decoration-none">下架</a>
-                                {% endif %}
+                                {% set is_active = product.product_status == 'active' %}
+                                <div class="form-check form-switch mb-0 text-nowrap">
+                                    <input type="checkbox" role="switch" class="form-check-input" id="status{{ product.id }}" autocomplete="off"
+                                           data-name="{{ product.product_name }}" title="点击{{ '下架' if is_active else '上架' }}"
+                                           onchange="changeStatus(this, {{ product.id }})" {% if is_active %}checked{% endif %}>
+                                    <label class="form-check-label small {{ 'text-success' if is_active else 'text-muted' }}" for="status{{ product.id }}">{{ {'active': '上架', 'draft': '草稿'}.get(product.product_status, '下架') }}</label>
+                                </div>
                             </td>
                             <td>
                                 <div class="btn-group btn-group-sm">
-                                    {% if product.product_status == 'active' %}
-                                    <button type="button" class="btn btn-outline-warning text-nowrap" data-name="{{ product.product_name }}"
-                                            onclick="changeStatus(this, {{ product.id }}, 'inactive')">下架</button>
-                                    {% else %}
-                                    <button type="button" class="btn btn-success text-nowrap" data-name="{{ product.product_name }}"
-                                            onclick="changeStatus(this, {{ product.id }}, 'active')">上架</button>
-                                    {% endif %}
                                     <a href="{{ url_for('products.detail', product_id=product.id) }}"
                                        class="btn btn-outline-primary" title="查看">
                                         <i class="fas fa-eye"></i>
@@ -398,10 +401,15 @@
 {% block extra_js %}
 <script>
 // 上架/下架：上架后客户立即能在网站看到，先确认
-function changeStatus(btn, productId, status) {
+// 状态开关：打开=上架，关闭=下架；取消或失败时拨回原位
+function changeStatus(toggle, productId) {
+    const status = toggle.checked ? 'active' : 'inactive';
     const tip = status === 'active' ? '上架后客户可以在网站看到，确定上架？' : '下架后网站不再显示，确定下架？';
-    if (!confirm(tip + '\n\n' + btn.dataset.name)) return;
-    btn.disabled = true;
+    if (!confirm(tip + '\n\n' + toggle.dataset.name)) {
+        toggle.checked = !toggle.checked;
+        return;
+    }
+    toggle.disabled = true;
     fetch('/staff/products/status/' + productId, {
         method: 'POST',
         headers: {
@@ -417,7 +425,8 @@ function changeStatus(btn, productId, status) {
     })
     .catch(error => {
         alert('操作失败：' + error.message);
-        btn.disabled = false;
+        toggle.checked = !toggle.checked;
+        toggle.disabled = false;
     });
 }
 
