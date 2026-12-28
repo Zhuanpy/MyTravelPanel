@@ -7,6 +7,11 @@
     <a href="{{ url_for('products.index') }}" class="btn btn-outline-secondary btn-sm">
         <i class="fas fa-arrow-left me-1"></i> 返回列表
     </a>
+    {% if product.product_category == 'tour' and product.ext_table_id and current_user.role.name != 'member' %}
+    <a href="{{ url_for('tour_products.print_itinerary', product_id=product.ext_table_id) }}" target="_blank" class="btn btn-success btn-sm">
+        <i class="fas fa-print me-1"></i> 打印行程
+    </a>
+    {% endif %}
     {% if cruise_quote %}
     <a href="{{ url_for('products.cruise_print', product_id=product.id) }}" target="_blank" class="btn btn-success btn-sm">
         <i class="fas fa-print me-1"></i> 打印行程报价
