@@ -33,19 +33,32 @@
         </form>
         {% endif %}
         <div class="row g-2 mb-3">
-            <div class="col-md-5">
+            <div class="col-md-4">
                 <label class="form-label small mb-1" for="cqRoute">航线</label>
                 <select id="cqRoute" class="form-select form-select-sm">
                     <option value="">全部航线</option>
                     {% for r in quote.routes %}<option value="{{ r.symbol }}">{{ route_name(r) }}</option>{% endfor %}
                 </select>
             </div>
-            <div class="col-md-4">
+            {% set first_date = quote.sailings[0].date if quote.sailings else '' %}
+            {% set last_date = quote.sailings[-1].date if quote.sailings else '' %}
+            <div class="col-6 col-md-2">
+                <label class="form-label small mb-1" for="cqFrom">出发日期从</label>
+                <input type="date" id="cqFrom" class="form-control form-control-sm" min="{{ first_date }}" max="{{ last_date }}">
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small mb-1" for="cqTo">到</label>
+                <input type="date" id="cqTo" class="form-control form-control-sm" min="{{ first_date }}" max="{{ last_date }}">
+            </div>
+            <div class="col-md-3">
                 <label class="form-label small mb-1" for="cqPax">价格显示</label>
                 <select id="cqPax" class="form-select form-select-sm">
                     <option value="0">每人船费（不含杂费）</option>
                     {% for n in range(1, 5) %}<option value="{{ n }}">{{ n }} 人一间总价（含杂费）</option>{% endfor %}
                 </select>
+            </div>
+            <div class="col-md-1 d-flex align-items-end">
+                <button type="button" id="cqReset" class="btn btn-sm btn-outline-secondary text-nowrap">重置</button>
             </div>
         </div>
         <p class="small text-muted">{% if quote.markup %}大字为售价，小字为成本（SGD）。利润只加在船费上。{% else %}以下为代理成本价（SGD），尚未加利润。{% endif %}总价含港务费、燃油费和小费，按全部满 2 岁计算；燃油费和小费在船上付。</p>
@@ -70,7 +83,7 @@
                 </thead>
                 <tbody>
                     {% for row in t.rows %}
-                    <tr data-route="{{ row.sailing.symbol }}" class="{% if row.departed %}cq-departed{% endif %}">
+                    <tr data-route="{{ row.sailing.symbol }}" data-date="{{ row.sailing.date }}" class="{% if row.departed %}cq-departed{% endif %}">
                         <td>{{ row.sailing.date }}
                             {% if row.sailing.tag %}<span class="badge bg-light text-dark border">{{ row.sailing.tag }}</span>{% endif %}
                             {% if row.departed %}<span class="cq-sub">已出发</span>
@@ -101,17 +114,18 @@
                         {% endfor %}
                     </tr>
                     {% endfor %}
+                    <tr class="cq-empty" hidden><td colspan="{{ t.promo.cabins|length + 2 }}" class="text-muted">没有符合筛选条件的航期</td></tr>
                 </tbody>
             </table>
         </div>
         {% endfor %}
 
         {% if quote.unpriced %}
-        <details class="mb-3">
-            <summary>还有 {{ quote.unpriced|length }} 个航期没有价格，需向代理询价</summary>
+        <details class="mb-3" id="cqUnpriced">
+            <summary>还有 <span id="cqUnpricedCount">{{ quote.unpriced|length }}</span> 个航期没有价格，需向代理询价</summary>
             <ul class="small mt-2 mb-0" style="columns: 2;">
                 {% for u in quote.unpriced %}
-                <li data-route="{{ u.sailing.symbol }}">{{ u.sailing.date }}　{{ route_name(u.route) }}{% if u.sailing.note %}<span class="text-muted">（{{ u.sailing.note }}）</span>{% endif %}</li>
+                <li data-route="{{ u.sailing.symbol }}" data-date="{{ u.sailing.date }}">{{ u.sailing.date }}　{{ route_name(u.route) }}{% if u.sailing.note %}<span class="text-muted">（{{ u.sailing.note }}）</span>{% endif %}</li>
                 {% endfor %}
             </ul>
         </details>
@@ -140,9 +154,31 @@
     const root = document.getElementById('cruiseQuote');
     const route = root.querySelector('#cqRoute');
     const pax = root.querySelector('#cqPax');
-    route.addEventListener('change', () => root.querySelectorAll('[data-route]').forEach(el => {
-        el.hidden = route.value !== '' && el.dataset.route !== route.value;
-    }));
+    const from = root.querySelector('#cqFrom');
+    const to = root.querySelector('#cqTo');
+
+    // 航线和日期同时生效；行程卡片没有日期，只按航线筛选
+    function applyFilter() {
+        root.querySelectorAll('[data-route]').forEach(el => {
+            const day = el.dataset.date;
+            el.hidden = (route.value !== '' && el.dataset.route !== route.value)
+                || (!!day && ((from.value !== '' && day < from.value) || (to.value !== '' && day > to.value)));
+        });
+        root.querySelectorAll('.cq-empty').forEach(el => {
+            el.hidden = el.parentElement.querySelector('tr[data-date]:not([hidden])') !== null;
+        });
+        const unpriced = root.querySelector('#cqUnpriced');
+        if (unpriced) {
+            const count = unpriced.querySelectorAll('li:not([hidden])').length;
+            unpriced.hidden = count === 0;
+            root.querySelector('#cqUnpricedCount').textContent = count;
+        }
+    }
+    [route, from, to].forEach(el => el.addEventListener('change', applyFilter));
+    root.querySelector('#cqReset').addEventListener('click', () => {
+        route.value = from.value = to.value = '';
+        applyFilter();
+    });
     pax.addEventListener('change', () => root.querySelectorAll('[data-pax]').forEach(el => {
         el.hidden = el.dataset.pax !== pax.value;
     }));
