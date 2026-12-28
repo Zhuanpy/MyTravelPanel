@@ -323,3 +323,50 @@ def build_print(product, route='', sailing_date='', promo_name='', cabins=(), pa
         'notes': [n for n in (product.important_notes or '').splitlines()
                   if n.strip() and not n.startswith(_INTERNAL_NOTES)],
     }
+
+
+def public_price(product):
+    """
+    前台显示的起价：按当天仍有效的促销和航期实时计算，促销截止后不会残留旧价
+
+    手动录入（没有报价单）的邮轮用人工填写的售价；有报价单但没设利润或已无有效价格时返回 None。
+    """
+    quote = load_quote(product)
+    if quote is None:
+        return _num(product.base_price)
+    return add_markup(lowest_price(quote), quote['markup'])
+
+
+def build_public(product):
+    """
+    网站前台邮轮详情页的数据：只取售价，成本、利润和代理信息不进模板
+
+    只含未过期促销里未出发的航期；没设利润时没有价格（页面显示价格详询）。
+    """
+    view = quote_from_product(product)
+    if view is None:
+        return None
+    today = date.today().isoformat()
+    tables = []
+    for t in view['tables']:
+        rows = [{
+            'date': _parse_iso(r['sailing']['date']), 'symbol': r['sailing']['symbol'],
+            'note': r['sailing']['note'], 'route': r['route'],
+            'cells': [{'first': c['sell']['first'], 'second': c['sell']['second'], 'extra': c['sell']['extra'],
+                       'total2': c['sell_totals'].get(2)} if c['sell'] else None for c in r['cells']],
+        } for r in t['rows'] if not r['departed']]
+        if view['markup'] and not t['expired'] and rows:
+            tables.append({'name': t['promo']['name'], 'note': t['promo']['note'],
+                           'until': _parse_iso(t['promo']['valid_until']),
+                           'cabins': t['promo']['cabins'], 'rows': rows})
+    upcoming = [s for s in view['sailings'] if s['date'] >= today]
+    symbols = {s['symbol'] for s in upcoming}
+    return {
+        'ship': ' '.join(x for x in (view['ship_cn'], view['ship_en']) if x), 'company': view['company'],
+        'port': view['port'], 'nights': view['nights'], 'tables': tables,
+        'routes': [r for r in view['routes'] if r['symbol'] in symbols],
+        'sailing_count': len(upcoming),
+        'next_date': _parse_iso(upcoming[0]['date']) if upcoming else None,
+        'notes': [n for n in (product.important_notes or '').splitlines()
+                  if n.strip() and not n.startswith(_INTERNAL_NOTES)],
+    }

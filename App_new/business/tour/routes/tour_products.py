@@ -592,12 +592,15 @@ def print_itinerary(product_id):
     
     product = Product.query.get_or_404(product_id)
     itineraries = ProductItinerary.query.filter_by(product_id=product_id).order_by(ProductItinerary.day_number).all()
+    price_variants = ProductPriceVariant.query.filter_by(
+        product_id=product_id, is_active=True).order_by(ProductPriceVariant.id).all()
     company = CompanyInfo.query.first()
     current_time = datetime.now()
     
     return render_template('business/tour/products/product_print_itinerary.html',
                          product=product,
                          itineraries=itineraries,
+                         price_variants=price_variants,
                          company=company,
                          current_time=current_time)
 

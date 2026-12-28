@@ -10,9 +10,8 @@
     /* ==================== Hero 区域 ==================== */
     .hero-section {
         position: relative;
-        padding: 120px 0 100px;
+        padding: 36px 0;
         overflow: hidden;
-        min-height: 500px;
         display: flex;
         align-items: center;
     }
@@ -79,168 +78,83 @@
         z-index: 1;
     }
     
-    /* 底部渐变过渡 */
-    .hero-overlay::after {
-        content: '';
-        position: absolute;
-        bottom: 0;
-        left: 0;
-        right: 0;
-        height: 150px;
-        background: linear-gradient(transparent, rgba(248, 250, 252, 0.8), #f8fafc);
-    }
-    
     .hero-content {
         position: relative;
         z-index: 2;
     }
     
     .hero-title {
-        font-size: 3.5rem;
-        font-weight: 800;
+        font-size: 1.9rem;
+        font-weight: 700;
         color: white;
-        margin-bottom: 1rem;
-        text-shadow: 0 4px 30px rgba(0,0,0,0.4);
-        letter-spacing: 2px;
-    }
-    
-    .hero-eyebrow {
-        display: inline-block;
-        font-size: 0.85rem;
-        font-weight: 600;
-        letter-spacing: 4px;
-        color: rgba(255,255,255,0.85);
-        margin-bottom: 0.75rem;
-        text-transform: uppercase;
+        margin-bottom: 1.1rem;
+        text-shadow: 0 2px 12px rgba(0,0,0,0.4);
     }
 
-    .hero-subtitle {
-        font-size: 1.35rem;
-        color: rgba(255,255,255,0.95);
-        margin-bottom: 2.5rem;
-        font-weight: 400;
-        letter-spacing: 3px;
-        text-shadow: 0 2px 15px rgba(0,0,0,0.3);
-    }
-    
-    /* 搜索框样式（可选） */
+    /* 目的地搜索 */
     .hero-search {
-        max-width: 600px;
-        margin: 0 auto 2rem;
+        display: flex;
+        max-width: 560px;
+        margin: 0 auto;
+        padding: 5px;
+        background: white;
+        border-radius: 50px;
+        box-shadow: 0 6px 24px rgba(0,0,0,0.2);
     }
-    
-    .hero-search-input {
-        background: rgba(255,255,255,0.95);
+
+    .hero-search:focus-within {
+        box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.6);
+    }
+
+    .hero-search input {
+        flex: 1;
+        min-width: 0;
+        border: none;
+        outline: none;
+        background: transparent;
+        padding: 0.55rem 1.1rem;
+        font-size: 1rem;
+    }
+
+    .hero-search button {
         border: none;
         border-radius: 50px;
-        padding: 1rem 1.5rem;
-        font-size: 1rem;
-        box-shadow: 0 10px 40px rgba(0,0,0,0.2);
-        width: 100%;
-        transition: all 0.3s ease;
+        padding: 0.55rem 1.5rem;
+        background: #059669;
+        color: white;
+        font-weight: 600;
+        white-space: nowrap;
     }
-    
-    .hero-search-input:focus {
-        outline: none;
-        box-shadow: 0 15px 50px rgba(0,0,0,0.25);
-        transform: translateY(-2px);
+
+    .hero-search button:hover {
+        background: #047857;
     }
-    
-    /* 快捷导航 */
-    .quick-nav {
+
+    /* 热门目的地 */
+    .hero-destinations {
         display: flex;
-        gap: 1rem;
-        justify-content: center;
         flex-wrap: wrap;
-    }
-    
-    .quick-nav-item {
-        display: flex;
+        justify-content: center;
         align-items: center;
-        gap: 1rem;
-        padding: 1.25rem 1.75rem;
-        background: rgba(255,255,255,0.12);
-        backdrop-filter: blur(20px);
-        -webkit-backdrop-filter: blur(20px);
-        border-radius: 16px;
+        gap: 0.5rem;
+        margin-top: 1rem;
+        color: rgba(255,255,255,0.9);
+        font-size: 0.9rem;
+    }
+
+    .hero-destinations a {
+        padding: 0.25rem 0.85rem;
+        border: 1px solid rgba(255,255,255,0.5);
+        border-radius: 50px;
         color: white;
         text-decoration: none;
-        border: 1px solid rgba(255,255,255,0.2);
-        transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
-        box-shadow: 0 4px 20px rgba(0,0,0,0.15);
-        min-width: 160px;
     }
-    
-    .quick-nav-item:hover {
-        background: rgba(255,255,255,0.22);
-        transform: translateY(-5px);
-        color: white;
-        box-shadow: 0 15px 40px rgba(0,0,0,0.25);
-        border-color: rgba(255,255,255,0.35);
+
+    .hero-destinations a:hover {
+        background: white;
+        color: #0f172a;
     }
-    
-    .quick-nav-item i {
-        font-size: 1.75rem;
-        opacity: 0.9;
-    }
-    
-    .quick-nav-text {
-        display: flex;
-        flex-direction: column;
-        align-items: flex-start;
-    }
-    
-    .quick-nav-count {
-        font-size: 1.5rem;
-        font-weight: 800;
-        line-height: 1.2;
-    }
-    
-    .quick-nav-label {
-        font-size: 0.85rem;
-        opacity: 0.85;
-        font-weight: 400;
-    }
-    
-    .quick-nav-item.contact-btn {
-        background: linear-gradient(135deg, rgba(16, 185, 129, 0.8), rgba(5, 150, 105, 0.8));
-        border-color: rgba(16, 185, 129, 0.5);
-        min-width: auto;
-        padding: 1.25rem 2rem;
-    }
-    
-    .quick-nav-item.contact-btn:hover {
-        background: linear-gradient(135deg, rgba(16, 185, 129, 0.95), rgba(5, 150, 105, 0.95));
-        border-color: rgba(16, 185, 129, 0.7);
-    }
-    
-    .quick-nav-item.contact-btn span {
-        font-weight: 600;
-        font-size: 1rem;
-    }
-    
-    /* 滚动提示 */
-    .scroll-indicator {
-        position: absolute;
-        bottom: 80px;
-        left: 50%;
-        transform: translateX(-50%);
-        z-index: 2;
-        color: white;
-        opacity: 0.7;
-        animation: bounce 2s infinite;
-    }
-    
-    .scroll-indicator i {
-        font-size: 1.5rem;
-    }
-    
-    @keyframes bounce {
-        0%, 20%, 50%, 80%, 100% { transform: translateX(-50%) translateY(0); }
-        40% { transform: translateX(-50%) translateY(-10px); }
-        60% { transform: translateX(-50%) translateY(-5px); }
-    }
-    
+
     /* ==================== 热门目的地 ==================== */
     .section-header {
         text-align: center;
@@ -274,6 +188,136 @@
     }
     
     /* ==================== 旅游产品卡片 ==================== */
+    /* 精选产品 + 右侧栏 */
+    .home-layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 300px;
+        gap: 1.5rem;
+        align-items: start;
+    }
+
+    .home-sidebar {
+        display: flex;
+        flex-direction: column;
+        gap: 1.25rem;
+    }
+
+    .side-box {
+        background: white;
+        border-radius: 16px;
+        padding: 1.1rem 1.25rem;
+        box-shadow: 0 4px 20px rgba(0,0,0,0.05);
+    }
+
+    .side-box-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        margin-bottom: 0.6rem;
+    }
+
+    .side-box-head h3 {
+        font-size: 1.05rem;
+        font-weight: 700;
+        color: #1e293b;
+        margin: 0;
+    }
+
+    .side-box-head a {
+        font-size: 0.85rem;
+        color: #059669;
+        text-decoration: none;
+    }
+
+    .side-stats {
+        display: grid;
+        grid-auto-flow: column;
+        grid-auto-columns: 1fr;
+        text-align: center;
+    }
+
+    .side-stats a {
+        color: #64748b;
+        font-size: 0.8rem;
+        text-decoration: none;
+    }
+
+    .side-stats a + a {
+        border-left: 1px solid #e2e8f0;
+    }
+
+    .side-stats b {
+        display: block;
+        font-size: 1.5rem;
+        line-height: 1.3;
+        color: #059669;
+    }
+
+    .side-ticket {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        padding: 0.55rem 0;
+        color: #1e293b;
+        text-decoration: none;
+    }
+
+    .side-ticket + .side-ticket {
+        border-top: 1px solid #f1f5f9;
+    }
+
+    .side-ticket:hover .side-ticket-name {
+        color: #059669;
+    }
+
+    .side-ticket-img {
+        flex: 0 0 60px;
+        height: 46px;
+        border-radius: 8px;
+        background: #ecfdf5 center / cover;
+        color: #059669;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .side-ticket-text {
+        min-width: 0;
+    }
+
+    .side-ticket-name {
+        font-size: 0.9rem;
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .side-ticket-price {
+        font-size: 0.8rem;
+        color: #64748b;
+    }
+
+    .side-visas {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+    }
+
+    .side-visas a {
+        padding: 0.25rem 0.75rem;
+        border: 1px solid #e2e8f0;
+        border-radius: 50px;
+        font-size: 0.85rem;
+        color: #334155;
+        text-decoration: none;
+    }
+
+    .side-visas a:hover {
+        border-color: #059669;
+        color: #059669;
+    }
+
     .product-card {
         background: white;
         border-radius: 20px;
@@ -550,18 +594,13 @@
     }
     
     /* ==================== 响应式 ==================== */
+    @media (max-width: 1199px) {
+        .home-layout {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+
     @media (max-width: 991px) {
-        .hero-section {
-            min-height: 450px;
-            padding: 100px 0 90px;
-        }
-        .hero-title {
-            font-size: 2.5rem;
-        }
-        .hero-subtitle {
-            font-size: 1.1rem;
-            letter-spacing: 2px;
-        }
         .visa-grid {
             grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
         }
@@ -569,37 +608,10 @@
     
     @media (max-width: 768px) {
         .hero-section {
-            min-height: 420px;
-            padding: 90px 0 80px;
+            padding: 32px 0;
         }
         .hero-title {
-            font-size: 2rem;
-        }
-        .hero-subtitle {
-            font-size: 0.95rem;
-            letter-spacing: 1px;
-        }
-        .quick-nav-item {
-            padding: 1rem 1.25rem;
-            min-width: 140px;
-        }
-        .quick-nav-item i {
-            font-size: 1.4rem;
-        }
-        .quick-nav-count {
-            font-size: 1.25rem;
-        }
-        .quick-nav-label {
-            font-size: 0.75rem;
-        }
-        .quick-nav-item.contact-btn {
-            padding: 1rem 1.5rem;
-        }
-        .scroll-indicator {
-            bottom: 60px;
-        }
-        .hero-overlay::after {
-            height: 100px;
+            font-size: 1.5rem;
         }
         .section-title {
             font-size: 1.5rem;
@@ -657,44 +669,21 @@
     
     <!-- 内容区域 -->
     <div class="container hero-content text-center">
-        {% if company and company.company_short_name %}
-        <div class="hero-eyebrow">{{ company.company_short_name }}</div>
-        {% endif %}
-        <h1 class="hero-title">{{ company.company_name_cn if company and company.company_name_cn else '悦行假期' }}</h1>
-        <p class="hero-subtitle">新加坡出发 · 旅游配套 · 景点门票 · 签证办理</p>
-        
-        <div class="quick-nav">
-            <a href="{{ url_for('public.tour_packages') }}" class="quick-nav-item">
-                <i class="fas fa-suitcase-rolling"></i>
-                <div class="quick-nav-text">
-                    <span class="quick-nav-count">{{ stats.tour_packages }}</span>
-                    <span class="quick-nav-label">精选配套</span>
-                </div>
-            </a>
-            <a href="{{ url_for('public.attractions') }}" class="quick-nav-item">
-                <i class="fas fa-ticket-alt"></i>
-                <div class="quick-nav-text">
-                    <span class="quick-nav-count">{{ stats.attractions }}</span>
-                    <span class="quick-nav-label">景点门票</span>
-                </div>
-            </a>
-            <a href="{{ url_for('public.visa_services') }}" class="quick-nav-item">
-                <i class="fas fa-passport"></i>
-                <div class="quick-nav-text">
-                    <span class="quick-nav-count">{{ stats.visa_countries }}</span>
-                    <span class="quick-nav-label">签证国家</span>
-                </div>
-            </a>
-            <a href="{{ url_for('public.contact') }}" class="quick-nav-item contact-btn">
-                <i class="fas fa-headset"></i>
-                <span>在线咨询</span>
-            </a>
+        <h1 class="hero-title">新加坡出发，想去哪里玩？</h1>
+
+        <form class="hero-search" action="{{ url_for('public.tour_packages') }}" method="get" role="search">
+            <input type="search" name="destination" placeholder="输入目的地，例如 民丹岛" aria-label="目的地">
+            <button type="submit"><i class="fas fa-search"></i> 搜索</button>
+        </form>
+
+        {% if destinations %}
+        <div class="hero-destinations">
+            <span>热门目的地</span>
+            {% for d in destinations[:6] %}
+            <a href="{{ url_for('public.tour_packages', country=d.name) }}">{{ d.name }}</a>
+            {% endfor %}
         </div>
-    </div>
-    
-    <!-- 滚动提示 -->
-    <div class="scroll-indicator">
-        <i class="fas fa-chevron-down"></i>
+        {% endif %}
     </div>
 </section>
 
@@ -711,6 +700,8 @@
             </a>
         </div>
         
+        <div class="home-layout">
+        <div>
         {% if tour_packages %}
         <div class="row g-4">
             {% for package in tour_packages %}
@@ -762,8 +753,94 @@
             <a href="{{ url_for('public.contact') }}" class="btn-view-all">联系我们定制行程</a>
         </div>
         {% endif %}
+        </div>
+
+        <!-- 右侧栏：统计 + 下方版块没有展示的门票和签证 -->
+        <aside class="home-sidebar">
+            <div class="side-box side-stats">
+                <a href="{{ url_for('public.tour_packages') }}"><b>{{ stats.tour_packages }}</b>旅游线路</a>
+                {% if stats.cruises %}<a href="#cruises"><b>{{ stats.cruises }}</b>邮轮</a>{% endif %}
+                <a href="{{ url_for('public.attractions') }}"><b>{{ stats.attractions }}</b>景点门票</a>
+                <a href="{{ url_for('public.visa_services') }}"><b>{{ stats.visa_countries }}</b>签证目的地</a>
+            </div>
+
+            {% if more_attractions %}
+            <div class="side-box">
+                <div class="side-box-head">
+                    <h3>更多门票</h3>
+                    <a href="{{ url_for('public.attractions') }}">全部</a>
+                </div>
+                {% for item in more_attractions %}
+                <a href="{{ url_for('public.attraction_detail', product_id=item.id) }}" class="side-ticket">
+                    <span class="side-ticket-img lazy-bg" {% if item.cover_image %}data-bg="{{ url_for('static', filename=item.cover_image) }}"{% endif %}>{% if not item.cover_image %}<i class="fas fa-ticket-alt"></i>{% endif %}</span>
+                    <span class="side-ticket-text">
+                        <span class="side-ticket-name d-block">{{ item.name }}</span>
+                        <span class="side-ticket-price">{% if item.min_price %}{{ item.currency }} {{ "%.0f"|format(item.min_price) }} / 人起{% else %}价格详询{% endif %}</span>
+                    </span>
+                </a>
+                {% endfor %}
+            </div>
+            {% endif %}
+
+            {% if more_visa_countries %}
+            <div class="side-box">
+                <div class="side-box-head">
+                    <h3>更多签证</h3>
+                    <a href="{{ url_for('public.visa_services') }}">全部</a>
+                </div>
+                <div class="side-visas">
+                    {% for country in more_visa_countries %}
+                    <a href="{{ url_for('public.visa_services_by_country', country_name=country.name) }}">{{ country.name }}</a>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
+        </aside>
+        </div>
     </div>
 </section>
+
+<!-- 邮轮假期：有已上架邮轮时才显示 -->
+{% if cruises %}
+<section class="py-5" id="cruises">
+    <div class="container">
+        <div class="mb-4">
+            <h2 class="section-title">邮轮假期</h2>
+            <p class="text-muted mb-0 mt-3">新加坡登船，吃住玩一船搞定</p>
+        </div>
+        <div class="row g-4">
+            {% for c in cruises %}
+            <div class="col-lg-4 col-md-6">
+                <a href="{{ url_for('public.cruise_detail', product_id=c.id) }}" class="text-decoration-none">
+                    <div class="product-card">
+                        <div class="product-image lazy-bg{% if not c.image %} no-image{% endif %}" {% if c.image %}data-bg="{{ url_for('static', filename=c.image) }}"{% endif %}>
+                            {% if not c.image %}<i class="fas fa-ship product-image-placeholder"></i>{% endif %}
+                            <span class="product-type-badge">邮轮</span>
+                        </div>
+                        <div class="product-body">
+                            <h5 class="product-title">{{ c.name }}</h5>
+                            <div class="product-meta">
+                                {% if c.ship %}<span><i class="fas fa-ship"></i>{{ c.ship }}</span>{% endif %}
+                                {% if c.nights %}<span><i class="fas fa-calendar-alt"></i>{{ c.nights + 1 }}天{{ c.nights }}夜</span>{% endif %}
+                            </div>
+                            {% if c.destination %}<div class="product-meta"><span><i class="fas fa-map-marker-alt"></i>{{ c.destination }}</span></div>{% endif %}
+                            <div class="product-footer">
+                                {% if c.price %}
+                                <div class="product-price">{{ c.currency }} {{ "%.0f"|format(c.price) }} <small>/人起</small></div>
+                                {% else %}
+                                <div class="product-price-ask">价格详询</div>
+                                {% endif %}
+                                <span class="product-more">查看航期<i class="fas fa-arrow-right"></i></span>
+                            </div>
+                        </div>
+                    </div>
+                </a>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</section>
+{% endif %}
 
 <!-- 景点门票 -->
 <section class="py-5">
@@ -917,18 +994,6 @@ document.addEventListener('DOMContentLoaded', function() {
     // 自动轮播
     if (slides.length > 1) {
         setInterval(nextSlide, slideInterval);
-    }
-    
-    // 滚动时隐藏滚动提示
-    const scrollIndicator = document.querySelector('.scroll-indicator');
-    if (scrollIndicator) {
-        window.addEventListener('scroll', function() {
-            if (window.scrollY > 100) {
-                scrollIndicator.style.opacity = '0';
-            } else {
-                scrollIndicator.style.opacity = '0.7';
-            }
-        });
     }
 });
 </script>

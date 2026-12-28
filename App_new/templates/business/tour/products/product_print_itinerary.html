@@ -253,6 +253,48 @@
             border: 1px solid #4CAF50;
         }
 
+        /* 按酒店/方案列出的价格表 */
+        .price-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 12px;
+            font-size: 10pt;
+        }
+        .price-table th, .price-table td {
+            border: 1px solid #ccc;
+            padding: 8px 10px;
+            text-align: center;
+        }
+        .price-table th {
+            color: #4CAF50;
+            border-bottom: 2px solid #4CAF50;
+            white-space: nowrap;
+        }
+        .price-table th span {
+            display: block;
+            font-size: 8.5pt;
+            font-weight: normal;
+            color: #666;
+        }
+        .price-table th:first-child, .price-table td:first-child {
+            text-align: left;
+        }
+        .price-table td:first-child {
+            font-weight: bold;
+        }
+        .price-table tr {
+            page-break-inside: avoid;
+            break-inside: avoid;
+        }
+        .price-sub, .price-note {
+            font-size: 8.5pt;
+            font-weight: normal;
+            color: #666;
+        }
+        .price-note {
+            margin-top: 6px;
+        }
+
         .price-grid {
             display: flex;
             gap: 15px;
@@ -665,33 +707,77 @@
     <div class="no-data">暂无行程安排 / No Itinerary Available</div>
 {% endif %}
 
-<!-- 价格信息 -->
-{% if product.base_price %}
+<!-- 价格信息：有价格方案时按酒店/方案列表，否则显示基础价格 -->
+{% macro money(v) %}{{ '{:,.0f}'.format(v) if v == v|int else '{:,.2f}'.format(v) }}{% endmacro %}
+{% if product.base_price or price_variants %}
 <div id="priceSection">
 <div class="section-title-bilingual">
     <span class="section-title-chinese">价格信息</span>
     <span class="section-title-english">Price Information</span>
 </div>
+{% if price_variants %}
+{# 只列出至少有一个方案填了价格的列 #}
+{% set price_cols = [] %}
+{% for field, cn, en in [
+    ('single_price', '单人房', 'Single'),
+    ('twin_price', '双人房', 'Twin'),
+    ('third_pax_price', '加人', '3rd Pax'),
+    ('child_no_bed_price', '儿童不占床', 'Child No Bed'),
+    ('adult_price', '成人', 'Adult'),
+    ('child_price', '儿童', 'Child'),
+    ('infant_price', '婴儿', 'Infant'),
+    ('single_room_supplement', '单房差', 'Single Supp.')
+] %}
+    {% if price_variants|selectattr(field)|list %}{% set _ = price_cols.append((field, cn, en)) %}{% endif %}
+{% endfor %}
+{# 所有方案日期相同时只在表下写一次 #}
+{% set first = price_variants[0] %}
+{% set same_dates = price_variants|rejectattr('start_date', 'equalto', first.start_date)|list|length == 0
+                and price_variants|rejectattr('end_date', 'equalto', first.end_date)|list|length == 0 %}
+<table class="price-table">
+    <thead>
+        <tr>
+            <th>酒店 / 方案<span>Hotel / Option</span></th>
+            {% for field, cn, en in price_cols %}<th>{{ cn }}<span>{{ en }}</span></th>{% endfor %}
+        </tr>
+    </thead>
+    <tbody>
+        {% for pv in price_variants %}
+        <tr>
+            <td>
+                {{ pv.variant_name }}
+                {% if pv.min_pax and pv.max_pax %}<div class="price-sub">{{ pv.min_pax }}–{{ pv.max_pax }} 人</div>
+                {% elif pv.min_pax and pv.min_pax > 1 %}<div class="price-sub">{{ pv.min_pax }} 人起</div>{% endif %}
+                {% if not same_dates and pv.start_date and pv.end_date %}<div class="price-sub">{{ pv.start_date }} ~ {{ pv.end_date }}</div>{% endif %}
+            </td>
+            {% for field, cn, en in price_cols %}<td>{% if pv[field] %}{{ money(pv[field]) }}{% else %}-{% endif %}</td>{% endfor %}
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+<div class="price-note">以上为每人价格（{{ first.currency or product.currency or 'SGD' }}）{% if same_dates and first.start_date and first.end_date %}，适用日期 {{ first.start_date }} ~ {{ first.end_date }}{% endif %}</div>
+{% else %}
 <div class="price-section">
     <div class="price-grid">
         <div class="price-item">
             <div class="price-label">成人价格 / Adult Price</div>
-            <div class="price-content">{{ product.currency }} {{ product.base_price }}</div>
+            <div class="price-content">{{ product.currency }} {{ money(product.base_price) }}</div>
         </div>
         {% if product.child_price %}
         <div class="price-item">
             <div class="price-label">儿童价格 / Child Price</div>
-            <div class="price-content">{{ product.currency }} {{ product.child_price }}</div>
+            <div class="price-content">{{ product.currency }} {{ money(product.child_price) }}</div>
         </div>
         {% endif %}
         {% if product.single_room_supplement %}
         <div class="price-item">
             <div class="price-label">单房差 / Single Supplement</div>
-            <div class="price-content">{{ product.currency }} {{ product.single_room_supplement }}</div>
+            <div class="price-content">{{ product.currency }} {{ money(product.single_room_supplement) }}</div>
         </div>
         {% endif %}
     </div>
 </div>
+{% endif %}
 </div>
 {% endif %}
 

@@ -118,14 +118,14 @@ def index():
     
     destinations = [{'name': d[0], 'count': d[1]} for d in destinations_raw if d[0]]
     
-    # 获取签证国家（有签证类型的国家）
+    # 获取签证国家（有签证类型的国家）；前 8 个放签证版块，其余放侧栏
     visa_countries_raw = db.session.query(
         VisaCountries.country_name_CN,
         VisaCountries.flag_file,
         db.func.count(VisaTypes.id).label('visa_count')
     ).join(VisaTypes, VisaTypes.country_id == VisaCountries.id).filter(
         VisaTypes.is_active == True
-    ).group_by(VisaCountries.id).order_by(db.desc('visa_count')).limit(8).all()
+    ).group_by(VisaCountries.id).order_by(db.desc('visa_count')).limit(16).all()
     
     visa_countries = [{
         'name': vc[0],
@@ -133,7 +133,7 @@ def index():
         'visa_count': vc[2]
     } for vc in visa_countries_raw]
     
-    # 获取景点门票（最多6个已上架的）
+    # 获取景点门票（已上架的）；前 6 个放门票版块，其余 5 个放侧栏
     from App_new.business.products.models import ProductsUnified
     from App_new.business.products.models.products_ticket_ext import ProductsTicketExt
     from App_new.business.products.models.products_ticket_variant import ProductsTicketVariant
@@ -144,7 +144,7 @@ def index():
         ProductsUnified.product_category == 'ticket',
         ProductsUnified.parent_id.is_(None),
         ProductsUnified.product_status == 'active',
-    ).order_by(ProductsUnified.is_featured.desc(), ProductsUnified.view_count.desc(), ProductsUnified.sort_order, ProductsUnified.created_at.desc()).limit(6).all()
+    ).order_by(ProductsUnified.is_featured.desc(), ProductsUnified.view_count.desc(), ProductsUnified.sort_order, ProductsUnified.created_at.desc()).limit(11).all()
 
     attractions = []
     for p in ticket_products:
@@ -172,10 +172,25 @@ def index():
             'variant_count': len(variants),
         })
 
+    # 获取邮轮（已上架的，最多6个）
+    from App_new.business.products.services.cruise_quote_service import public_price
+    cruises = []
+    for p in ProductsUnified.query.filter(
+        ProductsUnified.product_category == 'cruise',
+        ProductsUnified.product_status == 'active',
+    ).order_by(ProductsUnified.is_featured.desc(), ProductsUnified.sort_order, ProductsUnified.created_at.desc()).limit(6):
+        ext = p.cruise_ext
+        cruises.append({
+            'id': p.id, 'name': p.product_name, 'image': p.cover_image, 'destination': p.destination,
+            'currency': p.currency or 'SGD', 'price': public_price(p),
+            'ship': (ext.ship_name or ext.ship_name_en) if ext else None,
+            'nights': ext.cruise_nights if ext else None,
+        })
+
     # 获取首页轮播图
     banners = HomeBanner.get_active_banners()
 
-    # Hero 区统计：真实总数（不是上面 limit 截断后的条数）
+    # 侧栏统计：真实总数（不是上面 limit 截断后的条数）
     stats = {
         'tour_packages': Product.query.filter(active_product_filter).count(),
         'attractions': ProductsUnified.query.filter(
@@ -183,6 +198,7 @@ def index():
             ProductsUnified.parent_id.is_(None),
             ProductsUnified.product_status == 'active',
         ).count(),
+        'cruises': ProductsUnified.query.filter_by(product_category='cruise', product_status='active').count(),
         'visa_countries': db.session.query(db.func.count(db.distinct(VisaTypes.country_id))).filter(
             VisaTypes.is_active == True
         ).scalar() or 0,
@@ -191,9 +207,12 @@ def index():
     return render_template('guest/main/index.html',
                           company=company_info,
                           tour_packages=tour_packages,
+                          cruises=cruises,
                           destinations=destinations,
-                          visa_countries=visa_countries,
-                          attractions=attractions,
+                          visa_countries=visa_countries[:8],
+                          more_visa_countries=visa_countries[8:],
+                          attractions=attractions[:6],
+                          more_attractions=attractions[6:],
                           banners=banners,
                           stats=stats)
 
@@ -552,7 +571,11 @@ def tour_packages():
                 or_(
                     Product.product_name.like(f'%{destination}%'),
                     Product.city_name.like(f'%{destination}%'),
-                    Product.destination_city.like(f'%{destination}%')
+                    Product.destination_city.like(f'%{destination}%'),
+                    # 国家名（首页搜索框常直接输入国家）；用子查询避免与上面的 join 重复
+                    Product.city_id.in_(
+                        db.session.query(ProductCity.id).filter(
+                            ProductCity.country_name.like(f'%{destination}%')))
                 )
             )
         
@@ -1133,6 +1156,26 @@ def get_visa_documents(visa_type, identity):
             'success': False,
             'message': f'获取数据失败: {str(e)}'
         }), 500
+
+
+@public.route('/cruise/<int:product_id>')
+def cruise_detail(product_id):
+    """邮轮详情页（只展示售价）"""
+    from App_new.business.products.models import ProductsUnified
+    from App_new.business.products.services.cruise_i18n import translate
+    from App_new.business.products.services.cruise_quote_service import build_public, public_price
+
+    product = ProductsUnified.query.filter_by(
+        id=product_id, product_category='cruise', product_status='active'
+    ).first()
+    if not product:
+        return render_template('guest/shared/404.html', message='未找到该邮轮产品'), 404
+
+    product.view_count = (product.view_count or 0) + 1
+    db.session.commit()
+    return render_template('guest/cruise/cruise_detail.html', product=product,
+                           cruise=build_public(product) or {}, price=public_price(product), translate=translate,
+                           company=CompanyInfo.query.first())
 
 
 @public.route('/attractions')
