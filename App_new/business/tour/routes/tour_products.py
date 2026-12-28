@@ -2811,10 +2811,14 @@ def download_template():
 # 用途：本地整理好的产品（文字 + 行程 + 价格方案 + 全部图片 + 供应商文件）
 # 打成一个 zip，到服务器的产品列表页上传即可还原，不用逐张传图。
 # zip 结构：product.json + files/<文件>；product.json 里的图片字段存的是 files/ 下的文件名。
+#
+# 批量包：bundle.json + packages/<单个产品包>.zip。服务器不直接接收批量包，
+# 而是由列表页（static/js/product_package.js）拆开后逐个上传，避开单次上传大小限制。
 # ============================================================================
 
 PRODUCT_PACKAGE_FORMAT = 'joyesc-tour-product'
 PRODUCT_PACKAGE_VERSION = 1
+PRODUCT_BUNDLE_FORMAT = 'joyesc-tour-product-bundle'
 
 # 产品主体中随包导出的字段（图片、供应商、城市单独处理）
 _PACKAGE_PRODUCT_FIELDS = (
@@ -2834,14 +2838,10 @@ def _json_value(value):
     return value
 
 
-@tour_products_bp.route('/<int:product_id>/package')
-@login_required
-@staff_only
-def export_product_package(product_id):
-    """把产品打包成 zip 下载（product.json + files/）"""
+def _build_product_package(product):
+    """把一个产品打成 zip（product.json + files/），返回 (BytesIO, 建议文件名, 丢失文件列表)"""
     import zipfile
 
-    product = Product.query.get_or_404(product_id)
     static_root = current_app.static_folder
     zip_buffer = BytesIO()
     packed = {}       # 静态相对路径 -> zip 内文件名（同一文件只打一次）
@@ -2882,11 +2882,20 @@ def export_product_package(product_id):
         data['supplier_document'] = pack(product.supplier_document)
         data['supplier_document_name'] = product.supplier_document_name
 
+        def lost(*paths):
+            """这些路径里是否有本机已丢失的文件（导入端据此保留目标服务器原有的图片）"""
+            return any(p in missing for p in paths if p)
+
+        data['cover_image_lost'] = lost(product.cover_image)
+        data['gallery_images_lost'] = lost(*gallery)
+        data['supplier_document_lost'] = lost(product.supplier_document)
+
         data['days'] = [{
             'day_number': it.day_number,
             'day_title': it.day_title,
             'content': it.content,
             'images': [n for n in (pack(it.image1), pack(it.image2), pack(it.image3)) if n],
+            'images_lost': lost(it.image1, it.image2, it.image3),
         } for it in ProductItinerary.query.filter_by(product_id=product.id).order_by(ProductItinerary.day_number)]
 
         data['price_variants'] = [
@@ -2900,6 +2909,7 @@ def export_product_package(product_id):
             'version': PRODUCT_PACKAGE_VERSION,
             'exported_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
             'source_product_id': product.id,
+            'source_updated_at': product.updated_at.strftime('%Y-%m-%d %H:%M:%S') if product.updated_at else None,
             'missing_files': missing,
             'product': data,
         }
@@ -2907,8 +2917,90 @@ def export_product_package(product_id):
 
     zip_buffer.seek(0)
     safe_name = ''.join(ch for ch in product.product_name if ch not in '\\/:*?"<>|').strip()[:60]
-    return send_file(zip_buffer, mimetype='application/zip', as_attachment=True,
-                     download_name=f'{product.product_code or product.id}_{safe_name}.zip')
+    return zip_buffer, f'{product.product_code or product.id}_{safe_name}.zip', missing
+
+
+@tour_products_bp.route('/<int:product_id>/package')
+@login_required
+@staff_only
+def export_product_package(product_id):
+    """下载单个产品包"""
+    product = Product.query.get_or_404(product_id)
+    zip_buffer, filename, _ = _build_product_package(product)
+    return send_file(zip_buffer, mimetype='application/zip', as_attachment=True, download_name=filename)
+
+
+@tour_products_bp.route('/packages')
+@login_required
+@staff_only
+def export_product_bundle():
+    """批量下载产品包 ?ids=1,2,3：每个产品一个子包，合成一个 zip"""
+    import zipfile
+
+    try:
+        ids = list(dict.fromkeys(int(x) for x in request.args.get('ids', '').split(',') if x.strip()))
+    except ValueError:
+        ids = []
+    by_id = {p.id: p for p in Product.query.filter(Product.id.in_(ids)).all()} if ids else {}
+    if not by_id:
+        flash('请先勾选要打包下载的产品', 'warning')
+        return redirect(url_for('tour_products.product_list'))
+
+    out = BytesIO()
+    index = []
+    # 子包本身已压缩，外层只存储：速度快，浏览器端也能直接切片取出
+    with zipfile.ZipFile(out, 'w', zipfile.ZIP_STORED) as zf:
+        for product in (by_id[i] for i in ids if i in by_id):
+            buf, _, missing = _build_product_package(product)
+            member = f'packages/{len(index) + 1:03d}_{secure_filename(product.product_code or "") or product.id}.zip'
+            zf.writestr(member, buf.getvalue())
+            index.append({'file': member, 'product_code': product.product_code,
+                          'product_name': product.product_name, 'missing_files': missing})
+        zf.writestr('bundle.json', json.dumps({
+            'format': PRODUCT_BUNDLE_FORMAT,
+            'version': PRODUCT_PACKAGE_VERSION,
+            'exported_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+            'packages': index,
+        }, ensure_ascii=False, indent=1))
+    out.seek(0)
+    return send_file(out, mimetype='application/zip', as_attachment=True,
+                     download_name=f'tour_products_{len(index)}_{datetime.now():%Y%m%d_%H%M}.zip')
+
+
+@tour_products_bp.route('/import-package/preview', methods=['POST'])
+@csrf.exempt
+@login_required
+@staff_only
+def preview_product_packages():
+    """导入前预览（只读）：逐个判断会新建还是覆盖
+
+    请求 {"items": [{product_code, product_name, supplier_name}]}，按顺序返回 action：
+    update 编号和名称都相同；renamed 编号相同、名称不同；create 本库没有该编号。
+    """
+    items = (request.get_json(silent=True) or {}).get('items')
+    if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
+        return jsonify({'success': False, 'message': '请求格式不正确'}), 400
+
+    result = []
+    for item in items:
+        code = str(item.get('product_code') or '').strip()
+        name = str(item.get('product_name') or '').strip()
+        supplier_name = str(item.get('supplier_name') or '').strip()
+        product = Product.query.filter_by(product_code=code).first() if code else None
+        row = {'action': 'create', 'warnings': []}
+        if product:
+            row.update(action='update' if (product.product_name or '').strip() == name else 'renamed',
+                       product_id=product.id, current_name=product.product_name,
+                       current_status=product.product_status,
+                       current_updated_at=product.updated_at.strftime('%Y-%m-%d %H:%M:%S') if product.updated_at else None)
+        else:
+            same = Product.query.filter_by(product_name=name).first()
+            if same:
+                row['warnings'].append(f'已有同名产品（编号 {same.product_code or "无"}），导入后会有两个')
+        if supplier_name and not CustomerCompany.query.filter_by(company_name=supplier_name).first():
+            row['warnings'].append(f'供应商「{supplier_name}」在本系统不存在，不会关联')
+        result.append(row)
+    return jsonify({'success': True, 'items': result})
 
 
 @tour_products_bp.route('/import-package', methods=['POST'])
@@ -2920,6 +3012,8 @@ def import_product_package():
 
     匹配规则：本库已有「产品编号 + 产品名称」都相同的产品 → 覆盖更新（保留其上架状态）；
     否则新建为 draft（编号已被其它产品占用时自动生成新编号）。
+    表单带 match=code 时只按产品编号匹配，用于本地改过名称的产品。
+    覆盖时，源机器上已丢失的图片/文件不会清掉本库原有的。
     """
     import zipfile
     import uuid
@@ -2981,7 +3075,9 @@ def import_product_package():
     try:
         code = (data.get('product_code') or '').strip()
         name = data['product_name'].strip()
-        product = Product.query.filter_by(product_code=code, product_name=name).first() if code else None
+        product = Product.query.filter_by(product_code=code).first() if code else None
+        if product and (product.product_name or '').strip() != name and request.form.get('match') != 'code':
+            product = None
         username = getattr(current_user, 'username', 'import')
         if product:
             action = 'updated'
@@ -3010,16 +3106,25 @@ def import_product_package():
             else:
                 warnings.append(f'供应商「{supplier_name}」在本系统不存在，未关联')
 
-        product.cover_image = image(data.get('cover_image'))
-        product.gallery_images = json.dumps([p for p in (image(n) for n in data.get('gallery_images') or []) if p])
-        product.supplier_document = restore(data.get('supplier_document'), 'uploads/tour_documents', ALLOWED_DOC_EXTENSIONS)
-        product.supplier_document_name = data.get('supplier_document_name') if product.supplier_document else None
+        # 标了 *_lost 的是源机器上文件已丢失，保留本库原有的
+        if not data.get('cover_image_lost'):
+            product.cover_image = image(data.get('cover_image'))
+        if not (data.get('gallery_images_lost') and product.gallery_images):
+            product.gallery_images = json.dumps([p for p in (image(n) for n in data.get('gallery_images') or []) if p])
+        if not data.get('supplier_document_lost'):
+            product.supplier_document = restore(data.get('supplier_document'), 'uploads/tour_documents', ALLOWED_DOC_EXTENSIONS)
+            product.supplier_document_name = data.get('supplier_document_name') if product.supplier_document else None
         db.session.flush()
 
         # 行程、价格方案整份替换
+        old_images = {it.day_number: it.images for it in ProductItinerary.query.filter_by(product_id=product.id)}
         ProductItinerary.query.filter_by(product_id=product.id).delete()
         for d in data.get('days') or []:
-            imgs = [p for p in (image(n) for n in d.get('images') or []) if p] + [None] * 3
+            if d.get('images_lost') and old_images.get(int(d['day_number'])):
+                imgs = old_images[int(d['day_number'])]
+            else:
+                imgs = [p for p in (image(n) for n in d.get('images') or []) if p]
+            imgs = imgs + [None] * 3
             db.session.add(ProductItinerary(
                 product_id=product.id, day_number=int(d['day_number']),
                 day_title=d.get('day_title'), content=d.get('content'),
@@ -3029,7 +3134,7 @@ def import_product_package():
             db.session.add(_build_price_variant(product.id, v, product.currency))
 
         if manifest.get('missing_files'):
-            warnings.append(f"导出时有 {len(manifest['missing_files'])} 个文件在源服务器上已丢失，未包含在包内")
+            warnings.append(f"导出时有 {len(manifest['missing_files'])} 个文件在源机器上已丢失，未包含在包内（覆盖时保留本系统原有的）")
 
         product.updated_at = datetime.utcnow()
         from App_new.business.products.sync_helper import sync_tour_product_to_unified
