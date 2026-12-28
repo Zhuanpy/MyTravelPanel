@@ -333,6 +333,11 @@ def product_list():
         CustomerCompany.is_supplier == True,
         CustomerCompany.supplier_type_id.in_(tour_type_ids) if tour_type_ids else True
     ).order_by(CustomerCompany.company_name).all()
+    # 当前公司不是旅游类供应商时也要出现在下拉框里，否则会显示成「全部供应商」
+    if supplier_id and supplier_id not in [s.id for s in suppliers]:
+        current_supplier = CustomerCompany.query.get(supplier_id)
+        if current_supplier:
+            suppliers.insert(0, current_supplier)
 
     # 从 ProductCity 表获取国家列表
     from App_new.business.tour.models.Packagemodels import ProductCity
@@ -347,12 +352,14 @@ def product_list():
     cities = [c[0] for c in cities if c[0]]
 
     # 统计数据
-    total_products = Product.query.count()
-    active_products = Product.query.filter(Product.product_status == 'active').count()
-    draft_products = Product.query.filter(Product.product_status == 'draft').count()
-    inactive_products = Product.query.filter(Product.product_status == 'inactive').count()
-    disabled_products = Product.query.filter(Product.product_status == 'disabled').count()
-    expired_products = Product.query.filter(Product.valid_until.isnot(None), Product.valid_until < today).count()
+    # 选了公司时，状态标签只统计该公司的产品
+    stats_query = Product.query.filter(Product.supplier_id == supplier_id) if supplier_id else Product.query
+    total_products = stats_query.count()
+    active_products = stats_query.filter(Product.product_status == 'active').count()
+    draft_products = stats_query.filter(Product.product_status == 'draft').count()
+    inactive_products = stats_query.filter(Product.product_status == 'inactive').count()
+    disabled_products = stats_query.filter(Product.product_status == 'disabled').count()
+    expired_products = stats_query.filter(Product.valid_until.isnot(None), Product.valid_until < today).count()
 
     return render_template('business/tour/products/product_list.html',
                          products=products,
