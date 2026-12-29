@@ -458,9 +458,10 @@
             .print-actions {
                 display: none !important;
             }
-            /* 每天都允许跨页：整块不拆会被推到下一页，上一页底部留大片空白；
-               只保证标题不落单、图片行不被拆开 */
+            /* 每天的行程整块不跨页，放不下就移到下一页；单独一天比一页还长时浏览器仍会拆开 */
             .itinerary-day {
+                page-break-inside: avoid;
+                break-inside: avoid;
                 -webkit-box-decoration-break: clone;
                 box-decoration-break: clone;
                 border: 1px solid #ccc !important;
@@ -502,6 +503,16 @@
                 width: 100% !important;
                 height: 160px !important;
                 box-shadow: none !important;
+            }
+            /* 第一天长到第一页放不下时允许拆开（脚本判断），否则第一页只剩抬头 */
+            .itinerary-day.allow-split {
+                page-break-inside: auto;
+                break-inside: auto;
+            }
+            /* 小标题不和内容分在两页 */
+            .service-title, .notes-title {
+                page-break-after: avoid;
+                break-after: avoid;
             }
             /* 抬头、标题区 */
             header {
@@ -824,6 +835,15 @@ function toggleSection(sectionId, show) {
     const section = document.getElementById(sectionId);
     if (section) section.style.display = show ? '' : 'none';
 }
+
+// 第一天放不进第一页时允许跨页。屏幕版式比打印略高，估高了也只是允许拆，放得下就不会真的拆
+(function() {
+    const firstDay = document.querySelector('.itinerary-day');
+    if (!firstDay) return;
+    const pageHeight = (297 - 24) / 25.4 * 96;  // A4 减去 @page 上下边距，换算成像素
+    const top = document.querySelector('.print-container header').getBoundingClientRect().top;
+    if (firstDay.getBoundingClientRect().bottom - top > pageHeight) firstDay.classList.add('allow-split');
+})();
 
 // 图片加载状态管理
 //
