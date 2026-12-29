@@ -1,18 +1,18 @@
 /**
- * 供应商列表：勾选导出、Excel 导入
+ * 客户 / 供应商列表：勾选导出、Excel 导入
  * 导入分两步：选文件后先向服务器要比对清单，勾选确认后再带 confirm 上传一次。
  */
 (function () {
     'use strict';
 
     const $ = id => document.getElementById(id);
-    const modal = $('supplierImportModal');
-    const fileInput = $('supplierFile');
-    const confirmBtn = $('supplierConfirm');
-    const preview = $('supplierPreview');
-    const exportBtn = $('supplierExport');
+    const modal = $('companyImportModal');
+    const fileInput = $('companyFile');
+    const confirmBtn = $('companyConfirm');
+    const preview = $('companyPreview');
+    const exportBtn = $('companyExport');
     const exportAllText = exportBtn.querySelector('span').textContent;
-    const checks = [...document.querySelectorAll('.supplier-check')];
+    const checks = [...document.querySelectorAll('.company-check')];
     const checked = () => checks.filter(box => box.checked);
     let imported = false;
     let requestNo = 0;  // 重新选文件后，丢弃上一次还没返回的清单
@@ -21,14 +21,14 @@
     function updateExport() {
         const count = checked().length;
         exportBtn.querySelector('span').textContent = count ? `导出选中 (${count})` : exportAllText;
-        const all = $('supplierCheckAll');
+        const all = $('companyCheckAll');
         if (all) {
             all.checked = count > 0 && count === checks.length;
             all.indeterminate = count > 0 && count < checks.length;
         }
     }
     checks.forEach(box => box.addEventListener('change', updateExport));
-    $('supplierCheckAll')?.addEventListener('change', event => {
+    $('companyCheckAll')?.addEventListener('change', event => {
         checks.forEach(box => box.checked = event.target.checked);
         updateExport();
     });
@@ -49,12 +49,12 @@
         const count = boxes.filter(box => box.checked).length;
         confirmBtn.disabled = !count;
         confirmBtn.textContent = count ? `确认导入 (${count})` : '确认导入';
-        $('supplierImportAll').checked = count > 0 && count === boxes.length;
-        $('supplierImportAll').disabled = !boxes.length;
+        $('companyImportAll').checked = count > 0 && count === boxes.length;
+        $('companyImportAll').disabled = !boxes.length;
     }
 
     function showMessage(lines, type) {
-        const box = $('supplierMessage');
+        const box = $('companyMessage');
         box.replaceChildren();
         if (!lines.length) return;
         const alertBox = document.createElement('div');
@@ -116,7 +116,7 @@
             const data = await send([]);
             if (current !== requestNo) return;
             showMessage(data.warnings, 'warning');
-            preview.querySelector('tbody').replaceChildren(...data.suppliers.map(renderRow));
+            preview.querySelector('tbody').replaceChildren(...data.companies.map(renderRow));
             preview.hidden = false;
             updateConfirm();
         } catch (error) {
@@ -124,7 +124,7 @@
         }
     });
 
-    $('supplierImportAll').addEventListener('change', event => {
+    $('companyImportAll').addEventListener('change', event => {
         rowChecks().forEach(box => box.checked = event.target.checked);
         updateConfirm();
     });
