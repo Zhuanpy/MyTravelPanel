@@ -54,7 +54,7 @@
                     <div class="package-cover">
                         <i class="fas fa-image package-cover-empty"></i>
                         {% if package.image %}
-                        <img src="{{ url_for('static', filename=package.image) }}" alt="{{ package.name }}" onerror="this.remove()">
+                        <img src="{{ package.image | thumb(640) }}" alt="{{ package.name }}" loading="lazy" decoding="async" onerror="this.remove()">
                         {% endif %}
                         <span class="package-duration">{{ package.duration }}</span>
                     </div>

@@ -207,7 +207,7 @@
 
         <!-- 封面图 -->
         {% if package.image %}
-        <img class="itin-cover" src="{{ url_for('static', filename=package.image) }}" alt="{{ package.name }}">
+        <img class="itin-cover" src="{{ package.image | thumb(960) }}" alt="{{ package.name }}">
         {% endif %}
 
         <!-- 简介 -->
@@ -242,7 +242,7 @@
                 {% if day.images %}
                 <div class="day-imgs n-{{ day.images[:3] | length }}">
                     {% for img in day.images[:3] %}
-                    <img src="{{ url_for('static', filename=img) }}" alt="行程图片" onclick="viewImage(this.src)">
+                    <img src="{{ img | thumb({1: 960, 2: 640}.get(day.images | length, 480)) }}" data-full="{{ img | image_url }}" alt="行程图片" loading="lazy" decoding="async" onclick="viewImage(this.dataset.full)">
                     {% endfor %}
                 </div>
                 {% endif %}

@@ -458,7 +458,7 @@
         {% if packages %}
             {% for package in packages %}
             <a href="{{ url_for('mobile.tour_package_detail', package_id=package.id) }}" class="product-card">
-                <div class="product-image" {% if package.image %}style="background-image: url('/static/{{ package.image }}');"{% endif %}>
+                <div class="product-image" {% if package.image %}style="background-image: url('{{ package.image | thumb(640) }}');"{% endif %}>
                     <div class="product-badges">
                         <span class="product-badge">{{ package.duration }}</span>
                         {% if loop.index <= 3 %}

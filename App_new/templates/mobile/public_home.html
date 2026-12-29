@@ -501,7 +501,7 @@
     <div class="product-scroll">
         {% for package in tour_packages %}
         <a href="{{ url_for('mobile.tour_package_detail', package_id=package.id) }}" class="product-card">
-            <div class="product-image" {% if package.image %}style="background-image: url('/static/{{ package.image }}');"{% endif %}>
+            <div class="product-image" {% if package.image %}style="background-image: url('{{ package.image | thumb(640) }}');"{% endif %}>
                 {% if package.product_type %}
                 <span class="product-badge">{{ package.product_type }}</span>
                 {% endif %}
@@ -542,7 +542,7 @@
     <div class="product-scroll">
         {% for c in cruises %}
         <a href="{{ url_for('public.cruise_detail', product_id=c.id) }}" class="product-card">
-            <div class="product-image cruise-image" {% if c.image %}style="background-image: url('/static/{{ c.image }}');"{% endif %}>
+            <div class="product-image cruise-image" {% if c.image %}style="background-image: url('{{ c.image | thumb(640) }}');"{% endif %}>
                 {% if not c.image %}<i class="fas fa-ship"></i>{% endif %}
                 <span class="product-badge">邮轮</span>
             </div>
@@ -571,7 +571,7 @@
     <div class="product-scroll">
         {% for item in attractions %}
         <a href="{{ url_for('mobile.attraction_detail', product_id=item.id) }}" class="product-card">
-            <div class="product-image" {% if item.image %}style="background-image: url('/static/{{ item.image }}');"{% endif %}>
+            <div class="product-image" {% if item.image %}style="background-image: url('{{ item.image | thumb(640) }}');"{% endif %}>
                 {% if item.location %}
                 <span class="product-badge"><i class="fas fa-map-marker-alt"></i> {{ item.location }}</span>
                 {% endif %}

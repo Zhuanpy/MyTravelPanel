@@ -488,7 +488,7 @@
 
 <main class="main-content">
     <!-- 封面图 -->
-    <div class="cover-image" {% if package.image %}style="background-image: url('/static/{{ package.image }}');"{% endif %}>
+    <div class="cover-image" {% if package.image %}style="background-image: url('{{ package.image | thumb(960) }}');"{% endif %}>
         <div class="cover-overlay">
             <div class="cover-price">{{ package.price }} <small>/人起</small></div>
             <div class="cover-meta">
@@ -593,7 +593,7 @@
                 {% if day.images %}
                 <div class="itinerary-images">
                     {% for img in day.images %}
-                    <img src="/static/{{ img }}" alt="Day {{ day.day }}" class="itinerary-img">
+                    <img src="{{ img | thumb(640) }}" loading="lazy" decoding="async" alt="Day {{ day.day }}" class="itinerary-img">
                     {% endfor %}
                 </div>
                 {% endif %}

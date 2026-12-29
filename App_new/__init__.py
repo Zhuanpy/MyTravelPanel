@@ -323,6 +323,12 @@ def create_app(config_name=None):
         except Exception:
             return f'/static/{path_str}'
     
+    @app.template_filter('thumb')
+    def thumb_filter(path, width=480):
+        """图片缩略图地址，用法: {{ img | thumb(480) }}"""
+        from App_new.shared.services.thumbnail_service import thumb_url
+        return thumb_url(path, width)
+
     @app.template_filter('amount_in_words')
     def amount_in_words(amount, currency='SGD'):
         """将金额转换为英文大写形式"""

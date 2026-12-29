@@ -756,6 +756,21 @@ def tour_packages():
                              packages=[],
                              pagination=None)
 
+@public.route('/thumb/<int:width>/<path:path>')
+def thumbnail(width, path):
+    """生成缩略图后跳转到静态文件；生成失败时退回原图"""
+    from flask import abort
+    from App_new.shared.services.thumbnail_service import ensure_thumb
+    try:
+        rel = ensure_thumb(path, width)
+    except Exception as e:
+        current_app.logger.warning(f'生成缩略图失败 {path}: {e}')
+        rel = path
+    if not rel:
+        abort(404)
+    return redirect(url_for('static', filename=rel))
+
+
 @public.route('/tour-package/<int:package_id>')
 def tour_package_detail(package_id):
     """旅游配套详情页面"""
