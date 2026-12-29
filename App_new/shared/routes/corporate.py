@@ -1,4 +1,4 @@
-from flask import Blueprint, render_template, request, flash, redirect, url_for, jsonify, send_file
+from flask import Blueprint, current_app, render_template, request, flash, redirect, url_for, jsonify, send_file
 from flask_login import login_required, current_user
 from App_new.exts import db, csrf
 from App_new.business.projects.models.project import CustomerCompany, CompanyContact, CompanyFile
@@ -103,7 +103,8 @@ def get_company_business_counts(company_ids):
 
 
 # 列表页筛选参数（分页链接 / 旧链接重定向都要原样带上）
-LIST_FILTER_ARGS = ('search', 'status', 'group_name', 'supplier_type', 'country', 'has_business', 'sort')
+LIST_FILTER_ARGS = ('search', 'status', 'group_name', 'supplier_type', 'country', 'city',
+                    'maintainer', 'has_business', 'sort')
 
 
 def company_list_endpoint(company=None, role=None):
@@ -145,17 +146,32 @@ def list_suppliers():
     return _render_company_list('supplier')
 
 
-def _render_company_list(role):
-    """客户/供应商列表共用的查询与渲染；role 固定为 customer 或 supplier"""
+# 供应商的国家历史上中英文混填，筛选时合并成一个选项
+COUNTRY_ALIASES = {'singapore': '新加坡', 'malaysia': '马来西亚', 'indonesia': '印尼', '印度尼西亚': '印尼',
+                   'thailand': '泰国', 'vietnam': '越南', 'china': '中国', 'japan': '日本', 'south korea': '韩国',
+                   'taiwan': '台湾', 'hong kong': '香港', 'macau': '澳门', 'philippines': '菲律宾',
+                   'cambodia': '柬埔寨', 'australia': '澳大利亚', 'new zealand': '新西兰'}
+
+
+def _country_label(value):
+    value = (value or '').strip()
+    return COUNTRY_ALIASES.get(value.lower(), value)
+
+
+def _place_label(city, region):
+    """城市优先，没填时用地区"""
+    return (city or '').strip() or (region or '').strip()
+
+
+def _company_query(role):
+    """按当前筛选参数查询客户/供应商（列表和导出共用），返回 (query, 业务量列)"""
     is_supplier_page = role == 'supplier'
-    page = request.args.get('page', 1, type=int)
     search = request.args.get('search', '')
     status = request.args.get('status', '')
     group_name_filter = request.args.get('group_name', '')
-    supplier_type_filter = request.args.get('supplier_type', type=int)
+    supplier_type_filter = request.args.get('supplier_type', '')
     country = request.args.get('country', '')  # 国家/地区筛选
     has_business = request.args.get('has_business', '')  # 业务往来筛选：yes/no
-    sort = request.args.get('sort', 'business')  # business/click/created/name
 
     # 业务量子查询：客户看 HID 数，供应商看 EO 数
     hid_sq, eo_sq = _business_count_subqueries()
@@ -191,13 +207,33 @@ def _render_company_list(role):
     if status:
         query = query.filter(CustomerCompany.status == status)
 
-    if country:
+    if country and not is_supplier_page:
         query = query.filter(CustomerCompany.country == country)
 
     if is_supplier_page:
-        # 供应商类型筛选
-        if supplier_type_filter:
-            query = query.filter(CustomerCompany.supplier_type_id == supplier_type_filter)
+        # 供应商类型筛选；none = 未设置
+        if supplier_type_filter == 'none':
+            query = query.filter(CustomerCompany.supplier_type_id.is_(None))
+        elif supplier_type_filter.isdigit():
+            query = query.filter(CustomerCompany.supplier_type_id == int(supplier_type_filter))
+
+        # 国家、城市：按合并后的名称匹配
+        city = request.args.get('city', '')
+        if country or city:
+            places = db.session.query(CustomerCompany.id, CustomerCompany.country, CustomerCompany.city,
+                                      CustomerCompany.region).filter(CustomerCompany.is_supplier == True)
+            query = query.filter(CustomerCompany.id.in_([
+                p.id for p in places
+                if (not country or (_country_label(p.country) or 'none') == country)
+                and (not city or _place_label(p.city, p.region) == city)
+            ]))
+
+        # 维护同事；none = 未指定
+        maintainer = request.args.get('maintainer', '')
+        if maintainer == 'none':
+            query = query.filter(CustomerCompany.maintainer_id.is_(None))
+        elif maintainer.isdigit():
+            query = query.filter(CustomerCompany.maintainer_id == int(maintainer))
     elif group_name_filter:
         # 集团/关联标签筛选（客户专用）
         if group_name_filter == 'has_group':
@@ -220,6 +256,18 @@ def _render_company_list(role):
         query = query.filter(biz_cnt > 0)
     elif has_business == 'no':
         query = query.filter(biz_cnt == 0)
+
+    return query, biz_cnt
+
+
+def _render_company_list(role):
+    """客户/供应商列表共用的渲染；role 固定为 customer 或 supplier"""
+    is_supplier_page = role == 'supplier'
+    page = request.args.get('page', 1, type=int)
+    country = request.args.get('country', '')
+    has_business = request.args.get('has_business', '')
+    sort = request.args.get('sort', 'business')  # business/click/created/name
+    query, biz_cnt = _company_query(role)
 
     # 排序：默认按业务量降序
     if sort == 'click':
@@ -253,6 +301,22 @@ def _render_company_list(role):
     )
     countries = [r[0] for r in country_query.distinct().order_by(CustomerCompany.country).all()]
 
+    # 供应商页：国家合并中英文写法，城市按国家分组，维护同事只列用到的
+    cities, maintainers = {}, []
+    if is_supplier_page:
+        from App_new.utils.staff_names import get_user_name_map
+        rows = db.session.query(CustomerCompany.country, CustomerCompany.city, CustomerCompany.region,
+                                CustomerCompany.maintainer_id).filter(CustomerCompany.is_supplier == True).all()
+        countries = sorted({_country_label(r.country) for r in rows} - {''})
+        for r in rows:
+            place = _place_label(r.city, r.region)
+            if place:
+                cities.setdefault(_country_label(r.country) or '未填国家', set()).add(place)
+        cities = {name: sorted(places) for name, places in sorted(cities.items())}
+        users = get_user_name_map()
+        maintainers = sorted(((str(uid), users.get(uid, f'ID:{uid}')) for uid in {r.maintainer_id for r in rows} if uid),
+                             key=lambda m: m[1])
+
     # 分页链接带上全部筛选参数
     filter_args = {k: request.args.get(k) for k in LIST_FILTER_ARGS if request.args.get(k)}
 
@@ -268,10 +332,65 @@ def _render_company_list(role):
                            list_endpoint=company_list_endpoint(role=role),
                            filter_args=filter_args,
                            current_country=country,
-                           current_supplier_type=supplier_type_filter,
+                           current_supplier_type=request.args.get('supplier_type', ''),
+                           cities=cities,
+                           maintainers=maintainers,
                            business_counts=business_counts,
                            current_has_business=has_business,
                            current_sort=sort)
+
+
+@corporate.route('/suppliers/export')
+@login_required
+@staff_only
+def export_suppliers():
+    """导出供应商 Excel：带 ids 时导出勾选的，否则导出当前筛选出来的全部；template=1 为空白模板"""
+    from App_new.shared.services.supplier_excel_service import build_workbook
+    companies = []
+    if request.args.get('template') != '1':
+        query, _ = _company_query('supplier')
+        ids = request.args.getlist('ids', type=int)
+        if ids:
+            query = query.filter(CustomerCompany.id.in_(ids))
+        companies = query.order_by(CustomerCompany.company_name).all()
+        if not companies:
+            flash('没有可导出的供应商', 'error')
+            return redirect(url_for('corporate.list_suppliers'))
+    name = f"供应商_{len(companies)}家_{datetime.now().strftime('%Y%m%d_%H%M')}" if companies else '供应商导入模板'
+    return send_file(build_workbook(companies), as_attachment=True, download_name=f'{name}.xlsx',
+                     mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+
+
+@corporate.route('/suppliers/import', methods=['POST'])
+@login_required
+@staff_only
+def import_suppliers():
+    """导入供应商 Excel；不带 confirm 时只返回比对清单，不写入。确认时只写入 rows 里勾选的行"""
+    from App_new.shared.services.supplier_excel_service import SupplierExcelError, apply_import, plan_import
+    file = request.files.get('file')
+    if not file:
+        return jsonify(success=False, message='请选择 Excel 文件'), 400
+    try:
+        items, warnings = plan_import(file.read(), _can_access_company)
+        if request.form.get('confirm') != '1':
+            return jsonify(success=True, warnings=warnings, suppliers=[
+                {k: item[k] for k in ('row', 'name', 'action', 'changes', 'warnings', 'errors')} for item in items])
+        chosen = set(request.form.getlist('rows', type=int))
+        items = [i for i in items if i['row'] in chosen and i['action'] in ('create', 'update')]
+        if not items:
+            return jsonify(success=False, message='请至少勾选一家要导入的供应商'), 400
+        for company in apply_import(items, current_user.username):
+            _sync_company_contact_person(company.id)
+        db.session.commit()
+    except SupplierExcelError as e:
+        db.session.rollback()
+        return jsonify(success=False, message=str(e)), 400
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception('供应商导入失败')
+        return jsonify(success=False, message='导入失败，数据未改动，请查看错误日志'), 500
+    created = sum(i['action'] == 'create' for i in items)
+    return jsonify(success=True, created=created, updated=len(items) - created)
 
 
 # 客户归属：无权访问时的统一处理

@@ -6,8 +6,16 @@
 <a href="{{ url_for('corporate.list_suppliers' if not is_supplier_page else 'corporate.list_customers') }}" class="visa-btn visa-btn-secondary">
     <i class="fas {{ 'fa-address-book' if is_supplier_page else 'fa-truck' }}"></i> {{ '客户公司' if is_supplier_page else '供应公司' }}
 </a>
-{% if not is_supplier_page %}
-{# Excel 导入只建客户，供应商页不显示 #}
+{% if is_supplier_page %}
+<button type="button" class="visa-btn visa-btn-secondary" id="supplierExport" data-url="{{ url_for('corporate.export_suppliers') }}"
+        title="勾选了供应商就只导出勾选的，否则导出当前筛选出来的全部">
+    <i class="fas fa-download"></i> <span>导出全部 ({{ companies.total }})</span>
+</button>
+<button type="button" class="visa-btn visa-btn-success" data-bs-toggle="modal" data-bs-target="#supplierImportModal">
+    <i class="fas fa-upload"></i> 导入
+</button>
+{% else %}
+{# 这个 Excel 导入只建客户，供应商页用上面的导入 #}
 <button type="button" class="visa-btn visa-btn-success" data-bs-toggle="modal" data-bs-target="#uploadModal">
     <i class="fas fa-file-excel"></i> Excel导入
 </button>
@@ -71,6 +79,13 @@
     .visa-filter-bar .filter-actions {
         flex-wrap: nowrap;
     }
+    /* 供应商页筛选项多，固定两行：7 个筛选框 + 搜索框占两格 + 按钮组 */
+    .visa-filter-bar form.supplier-filter {
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+    .visa-filter-bar form.supplier-filter .filter-search {
+        grid-column: span 2;
+    }
     /* 窄屏降级：先两行，再单列 */
     @media (max-width: 1400px) {
         .visa-filter-bar form {
@@ -78,8 +93,12 @@
         }
     }
     @media (max-width: 900px) {
-        .visa-filter-bar form {
+        .visa-filter-bar form,
+        .visa-filter-bar form.supplier-filter {
             grid-template-columns: 1fr;
+        }
+        .visa-filter-bar form.supplier-filter .filter-search {
+            grid-column: auto;
         }
     }
     .visa-container-lg {
@@ -114,7 +133,7 @@
 <div class="visa-container-lg">
     <!-- 搜索和筛选 -->
     <div class="visa-filter-bar">
-        <form method="get" class="visa-flex visa-gap-2" style="width: 100%; align-items: flex-end;">
+        <form method="get" class="visa-flex visa-gap-2 {{ 'supplier-filter' if is_supplier_page }}" style="width: 100%; align-items: flex-end;">
 
             <div class="visa-filter-item">
                 <label class="visa-form-label">
@@ -136,8 +155,9 @@
                 <select class="visa-form-select" name="supplier_type">
                     <option value="">全部类型</option>
                     {% for t in supplier_types %}
-                        <option value="{{ t.id }}" {{ 'selected' if current_supplier_type == t.id }}>{{ t.name }}</option>
+                        <option value="{{ t.id }}" {{ 'selected' if current_supplier_type == t.id|string }}>{{ t.name }}</option>
                     {% endfor %}
+                    <option value="none" {{ 'selected' if current_supplier_type == 'none' }}>未设置</option>
                 </select>
             </div>
             {% else %}
@@ -169,8 +189,41 @@
                     {% for c in countries %}
                         <option value="{{ c }}" {{ 'selected' if current_country == c }}>{{ c }}</option>
                     {% endfor %}
+                    {% if is_supplier_page %}
+                    <option value="none" {{ 'selected' if current_country == 'none' }}>未填</option>
+                    {% endif %}
                 </select>
             </div>
+
+            {% if is_supplier_page %}
+            <div class="visa-filter-item">
+                <label class="visa-form-label">
+                    <i class="fas fa-map-marker-alt"></i> 城市/地区
+                </label>
+                <select class="visa-form-select" name="city">
+                    <option value="">全部城市</option>
+                    {% for name, places in cities.items() %}
+                    <optgroup label="{{ name }}">
+                        {% for place in places %}
+                        <option value="{{ place }}" {{ 'selected' if request.args.get('city') == place }}>{{ place }}</option>
+                        {% endfor %}
+                    </optgroup>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="visa-filter-item">
+                <label class="visa-form-label">
+                    <i class="fas fa-user-pen"></i> 维护同事
+                </label>
+                <select class="visa-form-select" name="maintainer">
+                    <option value="">全部</option>
+                    {% for id, name in maintainers %}
+                    <option value="{{ id }}" {{ 'selected' if request.args.get('maintainer') == id }}>{{ name }}</option>
+                    {% endfor %}
+                    <option value="none" {{ 'selected' if request.args.get('maintainer') == 'none' }}>未指定</option>
+                </select>
+            </div>
+            {% endif %}
 
             <div class="visa-filter-item">
                 <label class="visa-form-label">
@@ -223,6 +276,9 @@
                     <table class="visa-table company-table" style="table-layout: fixed; width: 100%;">
                         <thead>
                             <tr>
+                                {% if is_supplier_page %}
+                                <th style="width: 34px;"><input type="checkbox" class="form-check-input" id="supplierCheckAll" title="全选本页" aria-label="全选本页"></th>
+                                {% endif %}
                                 <th style="width: {{ '30%' if is_supplier_page else '24%' }};">公司名称</th>
                                 {% if is_supplier_page %}
                                 <th style="width: 9%;">供应商类型</th>
@@ -251,6 +307,9 @@
                             {% for company in companies.items %}
                             {% set bc = business_counts.get(company.id, {'hid': 0, 'eo': 0}) %}
                             <tr>
+                                {% if is_supplier_page %}
+                                <td><input type="checkbox" class="form-check-input supplier-check" value="{{ company.id }}" aria-label="选择 {{ company.company_name }}"></td>
+                                {% endif %}
                                 <td class="col-name">
                                     <div class="d-flex align-items-center">
                                         <a href="{{ url_for('corporate.company_detail', company_id=company.id) }}"
@@ -384,6 +443,41 @@
         </div>
     </div>
 </div>
+
+{% if is_supplier_page %}
+<!-- 导入供应商 -->
+<div class="modal fade" id="supplierImportModal" tabindex="-1" data-url="{{ url_for('corporate.import_suppliers') }}" aria-labelledby="supplierImportTitle">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="supplierImportTitle">导入供应商</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body">
+                <label class="form-label" for="supplierFile">选择用「导出」得到的 Excel，或按
+                    <a href="{{ url_for('corporate.export_suppliers', template=1) }}">空白模板</a> 填好的文件</label>
+                <input type="file" id="supplierFile" class="form-control" accept=".xlsx">
+                <div class="form-text">按公司名称匹配：已有的更新，没有的新建。单元格留空表示不改。</div>
+                <div id="supplierMessage" class="mt-3"></div>
+                <div id="supplierPreview" class="mt-3" hidden>
+                    <table class="table table-sm align-middle mb-0" style="font-size: 0.85rem;">
+                        <thead class="table-light"><tr>
+                            <th style="width: 34px;"><input type="checkbox" class="form-check-input" id="supplierImportAll" checked aria-label="全选"></th>
+                            <th style="width: 34%;">公司名称</th><th style="width: 80px;">处理</th><th>内容</th>
+                        </tr></thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="visa-btn visa-btn-secondary" data-bs-dismiss="modal">关闭</button>
+                <button type="button" id="supplierConfirm" class="visa-btn visa-btn-success" disabled>确认导入</button>
+            </div>
+        </div>
+    </div>
+</div>
+<script src="{{ url_for('static', filename='js/supplier_excel.js') }}"></script>
+{% endif %}
 
 <!-- Excel上传模态框 -->
 <div class="modal fade" id="uploadModal" tabindex="-1">
