@@ -47,47 +47,29 @@
 <section class="py-5">
     <div class="container">
         {% if packages %}
-        <div class="row g-3">
+        <div class="row package-grid">
             {% for package in packages %}
             <div class="col-lg-4 col-md-6">
-                <div class="service-card h-100">
-                    <div class="position-relative">
-                        <!-- 产品图片 -->
+                <article class="package-card">
+                    <div class="package-cover">
+                        <i class="fas fa-image package-cover-empty"></i>
                         {% if package.image %}
-                        <img src="{{ url_for('static', filename=package.image) }}" alt="{{ package.name }}" class="w-100" style="height: 180px; object-fit: cover;" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
-                        <div style="height: 180px; background: linear-gradient(135deg, #ecfdf5, #d1fae5); display: none; align-items: center; justify-content: center;">
-                            <i class="fas fa-image" style="font-size: 3rem; color: #10b981; opacity: 0.35;"></i>
-                        </div>
-                        {% else %}
-                        <div style="height: 180px; background: linear-gradient(135deg, #ecfdf5, #d1fae5); display: flex; align-items: center; justify-content: center;">
-                            <i class="fas fa-image" style="font-size: 3rem; color: #10b981; opacity: 0.35;"></i>
-                        </div>
+                        <img src="{{ url_for('static', filename=package.image) }}" alt="{{ package.name }}" onerror="this.remove()">
                         {% endif %}
-                        <!-- 价格标签 -->
-                        <div class="position-absolute top-0 end-0 m-2">
-                            <span class="badge bg-primary px-3 py-2">{{ package.price }}</span>
-                        </div>
-                        <!-- 天数标签 -->
-                        <div class="position-absolute bottom-0 start-0 m-2">
-                            <span class="badge bg-warning text-dark px-2 py-1">{{ package.duration }}</span>
+                        <span class="package-duration">{{ package.duration }}</span>
+                    </div>
+                    <div class="package-body">
+                        <h2 class="package-title">
+                            <!-- stretched-link 让整张卡片可点击 -->
+                            <a href="{{ url_for('public.tour_package_detail', package_id=package.id) }}" class="stretched-link">{{ package.name }}</a>
+                        </h2>
+                        <p class="package-destination"><i class="fas fa-map-marker-alt"></i>{{ package.destination }}</p>
+                        <div class="package-footer">
+                            <span class="package-price">{{ package.price }}</span>
+                            <span class="package-more" aria-hidden="true">查看详情<i class="fas fa-chevron-right"></i></span>
                         </div>
                     </div>
-                    
-                    <div class="service-card-body p-3">
-                        <h5 class="mb-2 fw-bold package-title">{{ package.name }}</h5>
-                        <p class="text-muted mb-2 small">
-                            <i class="fas fa-map-marker-alt me-1"></i>{{ package.destination }}
-                        </p>
-
-                        <!-- 操作按钮 -->
-                        <div class="d-grid mt-3">
-                            <a href="{{ url_for('public.tour_package_detail', package_id=package.id) }}" 
-                               class="btn btn-custom btn-sm">
-                                <i class="fas fa-info-circle me-1"></i>查看详情
-                            </a>
-                        </div>
-                    </div>
-                </div>
+                </article>
             </div>
             {% endfor %}
         </div>
@@ -210,52 +192,144 @@
 
 {% block extra_css %}
 <style>
-    .service-card {
+    /* 卡片网格：行距略大于列距，避免上下排挤在一起 */
+    .package-grid {
+        --bs-gutter-x: 2rem;
+        --bs-gutter-y: 2.5rem;
+    }
+
+    .package-card {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        height: 100%;
         overflow: hidden;
-        transition: all 0.3s ease;
-        border-radius: 12px;
-        box-shadow: 0 2px 8px rgba(0,0,0,0.08);
-        background: white;
-        border: 1px solid #f0f0f0;
+        background: #fff;
+        border: 1px solid #edf0f2;
+        border-radius: 14px;
+        transition: box-shadow 0.25s ease, transform 0.25s ease;
     }
-    
-    .service-card:hover {
+
+    .package-card:hover {
         transform: translateY(-3px);
-        box-shadow: 0 8px 20px rgba(0,0,0,0.15);
-        border-color: var(--primary-color);
+        box-shadow: 0 12px 28px rgba(15, 23, 42, 0.1);
     }
-    
-    .service-card-body {
-        padding: 1rem;
+
+    .package-card:focus-within {
+        outline: 2px solid var(--primary-color);
+        outline-offset: 2px;
     }
-    
-    .badge {
-        font-size: 0.75rem;
-        padding: 0.4em 0.6em;
-        font-weight: 500;
+
+    .package-cover {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        aspect-ratio: 16 / 9;
+        overflow: hidden;
+        background: linear-gradient(135deg, #ecfdf5, #d1fae5);
     }
-    
-    .service-card img {
-        transition: transform 0.3s ease;
+
+    .package-cover img {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        transition: transform 0.4s ease;
     }
-    
-    .service-card:hover img {
+
+    .package-card:hover .package-cover img {
         transform: scale(1.03);
     }
-    
-    .service-card h5.package-title {
-        color: #2c3e50;
-        font-size: 1.1rem;
-        line-height: 1.4;
+
+    .package-cover-empty {
+        font-size: 3rem;
+        color: var(--primary-color);
+        opacity: 0.35;
+    }
+
+    .package-duration {
+        position: absolute;
+        left: 12px;
+        bottom: 12px;
+        padding: 3px 10px;
+        font-size: 0.75rem;
+        color: #fff;
+        background: rgba(15, 23, 42, 0.65);
+        border-radius: 999px;
+    }
+
+    .package-body {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        padding: 1.25rem;
+    }
+
+    .package-title {
+        margin: 0 0 0.5rem;
+        font-size: 1.05rem;
+        font-weight: 600;
+        line-height: 1.5;
         display: -webkit-box;
         -webkit-line-clamp: 2;
         line-clamp: 2;
         -webkit-box-orient: vertical;
         overflow: hidden;
-        text-overflow: ellipsis;
-        min-height: 2.8em;
     }
-    
+
+    .package-title a {
+        color: #1f2937;
+        text-decoration: none;
+        outline: none;
+    }
+
+    .package-destination {
+        margin: 0 0 1.25rem;
+        font-size: 0.85rem;
+        color: #6b7280;
+    }
+
+    .package-destination i {
+        margin-right: 6px;
+        color: #9ca3af;
+    }
+
+    /* 价格与详情入口贴底，同一排卡片保持对齐 */
+    .package-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-top: auto;
+    }
+
+    .package-price {
+        font-size: 1.2rem;
+        font-weight: 700;
+        color: var(--primary-dark);
+    }
+
+    .package-more {
+        font-size: 0.875rem;
+        color: #6b7280;
+        transition: color 0.2s ease;
+    }
+
+    .package-more i {
+        margin-left: 6px;
+        font-size: 0.7rem;
+        transition: transform 0.2s ease;
+    }
+
+    .package-card:hover .package-more {
+        color: var(--primary-dark);
+    }
+
+    .package-card:hover .package-more i {
+        transform: translateX(3px);
+    }
+
     /* 分页样式优化 */
     .pagination .page-link {
         min-width: 44px;
@@ -285,8 +359,9 @@
     
     /* 响应式优化 */
     @media (max-width: 768px) {
-        .service-card {
-            margin-bottom: 1.5rem;
+        .package-grid {
+            --bs-gutter-x: 1.5rem;
+            --bs-gutter-y: 1.5rem;
         }
         
         .pagination {
