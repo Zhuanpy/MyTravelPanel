@@ -267,6 +267,20 @@
                                         </select>
                                     </div>
                                     <div class="visa-form-group">
+                                        <label class="visa-form-label" for="maintainer_select">负责维护同事</label>
+                                        <select id="maintainer_select" name="maintainer_id" class="visa-form-select">
+                                            <option value="">未指定</option>
+                                            {% set keeper = company.maintainer if company else none %}
+                                            {% if keeper and keeper.id not in staff_list|map(attribute='id')|list %}
+                                            <option value="{{ keeper.id }}" selected>{{ keeper.username }}（已停用）</option>
+                                            {% endif %}
+                                            {% for s in staff_list %}
+                                            <option value="{{ s.id }}" {% if keeper and keeper.id == s.id %}selected{% endif %}>{{ s.name }}</option>
+                                            {% endfor %}
+                                        </select>
+                                        <small style="color: #6b7280;">产品到期后由谁联系更新，不影响可见范围</small>
+                                    </div>
+                                    <div class="visa-form-group">
                                         <label class="visa-form-label">国家</label>
                                         <select id="country_select" name="country" class="visa-form-select">
                                             <option value="">-- 选择国家 --</option>

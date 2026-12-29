@@ -361,7 +361,9 @@ def create_company():
                 city=request.form.get('city', '').strip() or None,
                 region=request.form.get('region', '').strip() or None,
                 # 所属员工（归属）
-                staff_id=request.form.get('staff_id', type=int) or None
+                staff_id=request.form.get('staff_id', type=int) or None,
+                # 负责维护同事（产品到期联系更新）
+                maintainer_id=request.form.get('maintainer_id', type=int) or None
             )
             db.session.add(company)
             db.session.commit()
@@ -627,6 +629,8 @@ def edit_company(company_id):
             company.region = request.form.get('region', '').strip() or None
             # 所属员工（归属）
             company.staff_id = request.form.get('staff_id', type=int) or None
+            # 负责维护同事（产品到期联系更新）
+            company.maintainer_id = request.form.get('maintainer_id', type=int) or None
             # 表单里隐藏的 contact_person 是打开页面时的旧值，以联系人列表为准重新同步
             _sync_company_contact_person(company.id)
 

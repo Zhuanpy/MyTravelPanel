@@ -1,4 +1,4 @@
-"""产品中心「旅游配套」的筛选：国家、地区、代理公司"""
+"""产品中心「旅游配套」的筛选：国家、地区、代理公司、维护同事"""
 
 from collections import Counter
 
@@ -7,6 +7,7 @@ from sqlalchemy import inspect, text
 from App_new.exts import db
 from App_new.business.products.models import ProductCategory, ProductsUnified
 from App_new.business.projects.models.project import CustomerCompany
+from App_new.utils.staff_names import get_user_name_map
 
 NO_AGENT = 'none'
 
@@ -27,6 +28,7 @@ def tour_filters(args, show_agent=True):
     country = args.get('country', '')
     region = args.get('region', '').strip()
     agent = args.get('agent', '').strip() if show_agent else ''
+    maintainer = args.get('maintainer', '').strip() if show_agent else ''
 
     rows = db.session.query(ProductsUnified.id, ProductsUnified.country, ProductsUnified.city,
                             ProductsUnified.ext_table_id).filter_by(product_category=ProductCategory.TOUR).all()
@@ -44,24 +46,41 @@ def tour_filters(args, show_agent=True):
         conditions.append(ProductsUnified.city == region)
 
     agents, agent_names, unassigned = [], {}, 0
+    agent_ids, agent_maintainers, maintainers, unmaintained = {}, {}, [], 0
     if show_agent:
         ids = _agent_ids()
-        names = {c.id: c.company_name for c in CustomerCompany.query.filter(
-            CustomerCompany.id.in_({i for i in ids.values() if i}))}
+        companies = CustomerCompany.query.filter(CustomerCompany.id.in_({i for i in ids.values() if i})).all()
+        names = {c.id: c.company_name for c in companies}
         by_product = {row.id: ids.get(row.ext_table_id) for row in rows}
         by_product = {pid: cid if cid in names else None for pid, cid in by_product.items()}
         counts = Counter(by_product.values())
         unassigned = counts.pop(None, 0)
         agents = sorted(((str(cid), names[cid], n) for cid, n in counts.items()), key=lambda a: a[1])
         agent_names = {pid: names[cid] for pid, cid in by_product.items() if cid}
+        agent_ids = {pid: cid for pid, cid in by_product.items() if cid}
         if agent:
             conditions.append(ProductsUnified.id.in_(
                 [pid for pid, cid in by_product.items() if (str(cid) if cid else NO_AGENT) == agent]))
+
+        # 维护同事设在旅行社上，名下所有产品共用；离职同事也要显示姓名，方便发现后改派
+        users = get_user_name_map()
+        agent_maintainers = {c.id: {'id': c.maintainer_id, 'name': users.get(c.maintainer_id, f'ID:{c.maintainer_id}')}
+                             for c in companies if c.maintainer_id}
+        owner = {pid: agent_maintainers.get(cid, {}).get('id') for pid, cid in by_product.items()}
+        owner_counts = Counter(owner.values())
+        unmaintained = owner_counts.pop(None, 0)
+        maintainers = sorted(((str(uid), users.get(uid, f'ID:{uid}'), n) for uid, n in owner_counts.items()),
+                             key=lambda m: m[1])
+        if maintainer:
+            conditions.append(ProductsUnified.id.in_(
+                [pid for pid, uid in owner.items() if (str(uid) if uid else NO_AGENT) == maintainer]))
 
     return conditions, {
         'countries': sorted(Counter(row.country for row in rows if row.country).items(), key=lambda c: (-c[1], c[0])),
         'regions': {c: sorted(r.items(), key=lambda x: (-x[1], x[0])) for c, r in sorted(regions.items())},
         'agents': agents, 'unassigned': unassigned, 'agent_names': agent_names, 'show_agent': show_agent,
-        'region': region, 'agent': agent,
-        'query': {k: v for k, v in (('region', region), ('agent', agent)) if v},
+        'agent_ids': agent_ids, 'agent_maintainers': agent_maintainers,
+        'maintainers': maintainers, 'unmaintained': unmaintained,
+        'region': region, 'agent': agent, 'maintainer': maintainer,
+        'query': {k: v for k, v in (('region', region), ('agent', agent), ('maintainer', maintainer)) if v},
     }

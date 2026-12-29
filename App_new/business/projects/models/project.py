@@ -35,6 +35,10 @@ class CustomerCompany(db.Model):
     staff_id = db.Column(db.Integer, db.ForeignKey('auth_users.id'), nullable=True, comment='所属员工ID')
     staff = db.relationship('AuthUser', foreign_keys=[staff_id])
 
+    # 负责维护同事：产品到期后由谁联系该旅行社更新。只表示分工，不影响可见范围
+    maintainer_id = db.Column(db.Integer, db.ForeignKey('auth_users.id'), nullable=True, comment='负责维护同事ID（产品到期联系更新）')
+    maintainer = db.relationship('AuthUser', foreign_keys=[maintainer_id])
+
     # 集团/关联标签（用于标识同一集团下的多个公司，如 BAONENG, ALIBABA 等）
     group_name = db.Column(db.String(100), nullable=True, comment='集团/关联标签')
 

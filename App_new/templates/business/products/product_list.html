@@ -132,6 +132,18 @@
                         {% endif %}
                     </select>
                 </div>
+                <div class="col-md-2">
+                    <label class="form-label" for="maintainerFilter">维护同事</label>
+                    <select name="maintainer" id="maintainerFilter" class="form-select">
+                        <option value="">全部同事</option>
+                        {% for id, name, n in tour.maintainers %}
+                        <option value="{{ id }}" {% if id == tour.maintainer %}selected{% endif %}>{{ name }}（{{ n }}）</option>
+                        {% endfor %}
+                        {% if tour.unmaintained %}
+                        <option value="none" {% if tour.maintainer == 'none' %}selected{% endif %}>未指定（{{ tour.unmaintained }}）</option>
+                        {% endif %}
+                    </select>
+                </div>
                 {% endif %}
                 {% endif %}
                 <div class="col-md-2">
@@ -278,7 +290,18 @@
                                 <span class="badge bg-warning ms-1">推荐</span>
                                 {% endif %}
                                 {% if tour and tour.agent_names.get(product.id) %}
+                                {% set agent_id = tour.agent_ids[product.id] %}
+                                {% set keeper = tour.agent_maintainers.get(agent_id) %}
                                 <div class="small text-muted">{{ tour.agent_names[product.id] }}</div>
+                                {% if current_user.role.name == 'staff' %}
+                                <button type="button" class="btn btn-link btn-sm p-0 small text-decoration-none {{ '' if keeper else 'text-muted' }}"
+                                        data-company="{{ agent_id }}" data-name="{{ tour.agent_names[product.id] }}" data-staff="{{ keeper.id if keeper else '' }}"
+                                        onclick="openMaintainer(this)" title="设置负责联系这家旅行社的同事">
+                                    <i class="fas fa-user-pen me-1"></i>{{ '维护：' ~ keeper.name if keeper else '指定维护同事' }}
+                                </button>
+                                {% elif keeper %}
+                                <div class="small text-muted">维护：{{ keeper.name }}</div>
+                                {% endif %}
                                 {% endif %}
                                 {% set sail = cruise.sailings.get(product.id) if cruise else None %}
                                 {% if sail and sail.count %}
@@ -508,6 +531,34 @@
 </script>
 {% endif %}
 
+{% if tour and tour.show_agent %}
+<!-- 设置旅行社维护同事 -->
+<div class="modal fade" id="maintainerModal" tabindex="-1" aria-labelledby="maintainerTitle">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="maintainerTitle">负责维护同事</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body">
+                <label class="form-label" for="maintainerSelect" id="maintainerCompany"></label>
+                <select id="maintainerSelect" class="form-select">
+                    <option value="">未指定</option>
+                    {% for s in staff_options %}
+                    <option value="{{ s.id }}">{{ s.name }}</option>
+                    {% endfor %}
+                </select>
+                <div class="form-text">对这家旅行社的所有产品生效。产品到期后，由这位同事联系旅行社更新。</div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                <button type="button" id="maintainerSave" class="btn btn-primary" onclick="saveMaintainer()">保存</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
 <!-- 续期模态框（单个、选中、全部过期共用） -->
 <div class="modal fade" id="renewModal" tabindex="-1" aria-labelledby="renewTitle">
     <div class="modal-dialog">
@@ -604,6 +655,45 @@ function confirmDelete(productId, productName) {
     document.getElementById('deleteProductName').textContent = productName;
     document.getElementById('deleteForm').action = '/staff/products/delete/' + productId;
     new bootstrap.Modal(document.getElementById('deleteModal')).show();
+}
+
+// ========================================
+// 旅行社维护同事
+// ========================================
+let maintainerCompanyId = null;
+
+function openMaintainer(btn) {
+    maintainerCompanyId = Number(btn.dataset.company);
+    document.getElementById('maintainerCompany').textContent = btn.dataset.name;
+    const select = document.getElementById('maintainerSelect');
+    select.value = btn.dataset.staff;
+    if (select.selectedIndex < 0) select.value = '';  // 原同事已离职，不在可选名单里
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('maintainerModal')).show();
+}
+
+function saveMaintainer() {
+    const btn = document.getElementById('maintainerSave');
+    btn.disabled = true;
+    fetch('{{ url_for("products.set_agent_maintainer") }}', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': document.querySelector('meta[name="csrf-token"]')?.content || ''
+        },
+        body: JSON.stringify({
+            company_id: maintainerCompanyId,
+            staff_id: Number(document.getElementById('maintainerSelect').value) || null
+        })
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (!data.success) throw new Error(data.message);
+        location.reload();
+    })
+    .catch(error => {
+        alert('保存失败：' + error.message);
+        btn.disabled = false;
+    });
 }
 
 // ========================================

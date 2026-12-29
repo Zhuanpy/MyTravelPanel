@@ -11,6 +11,7 @@ import pandas as pd
 import io
 from App_new.exts import db
 from App_new.utils.decorators import staff_only
+from App_new.utils.staff_names import get_staff_options
 from App_new.business.products.models import (
     ProductsUnified,
     ProductCategory,
@@ -127,6 +128,7 @@ def index():
     return render_template(
         'business/products/product_list.html',
         expired_products=expired_products,
+        staff_options=get_staff_options() if tour and tour['show_agent'] else [],
         products=products,
         pagination=pagination,
         categories=ProductCategory.CHOICES,
@@ -384,6 +386,36 @@ def bulk_delete():
         'deleted_count': len(deleted_names),
         'errors': errors
     })
+
+
+@products_bp.route('/agent-maintainer', methods=['POST'])
+@login_required
+@staff_only
+def set_agent_maintainer():
+    """设置旅行社的负责维护同事，该旅行社所有产品共用
+
+    JSON：company_id、staff_id（为空表示取消指定）
+    """
+    from App_new.business.projects.models.project import CustomerCompany
+    from App_new.shared.routes.corporate import _can_access_company
+
+    data = request.get_json(silent=True) or {}
+    company_id, staff_id = data.get('company_id'), data.get('staff_id') or None
+    company = db.session.get(CustomerCompany, company_id) if isinstance(company_id, int) else None
+    if not company:
+        return jsonify({'success': False, 'message': '旅行社不存在'}), 404
+    if not _can_access_company(company):
+        return jsonify({'success': False, 'message': '您没有权限修改这家公司'}), 403
+    if staff_id is not None and staff_id not in {s['id'] for s in get_staff_options()}:
+        return jsonify({'success': False, 'message': '请选择在职同事'}), 400
+
+    try:
+        company.maintainer_id = staff_id
+        db.session.commit()
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'success': False, 'message': f'保存失败: {str(e)}'}), 500
+    return jsonify({'success': True, 'message': '已保存'})
 
 
 @products_bp.route('/bulk-renew', methods=['POST'])
