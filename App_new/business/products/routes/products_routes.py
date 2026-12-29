@@ -6,7 +6,7 @@
 from flask import Blueprint, render_template, request, jsonify, redirect, url_for, flash, send_file
 from flask_login import login_required, current_user
 import json
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 import pandas as pd
 import io
 from App_new.exts import db
@@ -51,6 +51,14 @@ def filtered_products():
 
     if country:
         query = query.filter(ProductsUnified.country == country)
+
+    # 有效期：expired 已过期 / soon 30 天内到期（含今天，不含已过期）
+    expiry = request.args.get('expiry', '')
+    today = date.today()
+    if expiry == 'expired':
+        query = query.filter(ProductsUnified.valid_until < today)
+    elif expiry == 'soon':
+        query = query.filter(ProductsUnified.valid_until.between(today, today + timedelta(days=30)))
 
     if keyword:
         query = query.filter(
@@ -109,15 +117,25 @@ def index():
     ).distinct().order_by(ProductsUnified.country)
     countries = [c[0] for c in countries_query.all()]
 
+    # 当前筛选条件下（不限本页）已过期的产品，供「续期过期产品」一键使用。
+    # 邮轮有效期由报价的促销期限算出，重新导入报价才会变，不参与续期
+    expired_products = [{'id': pid, 'name': name} for pid, name in query.filter(
+        ProductsUnified.valid_until < date.today(),
+        ProductsUnified.product_category != ProductCategory.CRUISE,
+    ).with_entities(ProductsUnified.id, ProductsUnified.product_name).all()]
+
     return render_template(
         'business/products/product_list.html',
+        expired_products=expired_products,
         products=products,
         pagination=pagination,
         categories=ProductCategory.CHOICES,
         category_counts=category_counts,
         cruise=cruise,
         tour=tour,
-        extra_args=(cruise or tour or {}).get('query', {}),
+        extra_args={**(cruise or tour or {}).get('query', {}),
+                    **({'expiry': request.args['expiry']} if request.args.get('expiry') else {})},
+        current_expiry=request.args.get('expiry', ''),
         countries=countries,
         current_category=request.args.get('category', ''),
         current_status=request.args.get('status', ''),
@@ -366,6 +384,69 @@ def bulk_delete():
         'deleted_count': len(deleted_names),
         'errors': errors
     })
+
+
+@products_bp.route('/bulk-renew', methods=['POST'])
+@login_required
+@staff_only
+def bulk_renew():
+    """续期产品（单个和批量共用），同步到网站前台实际读取的来源表
+
+    JSON：product_ids（统一产品表 ID）、valid_until（YYYY-MM-DD）、
+    relist（是否把因过期被自动下架的旅游产品重新上架；草稿始终不动）
+    """
+    from App_new.business.tour.models.Packagemodels import Product
+
+    data = request.get_json(silent=True) or {}
+    product_ids = data.get('product_ids')
+    if not isinstance(product_ids, list) or not product_ids:
+        return jsonify({'success': False, 'message': '请选择要续期的产品'}), 400
+    try:
+        new_date = datetime.strptime(data.get('valid_until') or '', '%Y-%m-%d').date()
+    except (TypeError, ValueError):
+        return jsonify({'success': False, 'message': '日期格式无效'}), 400
+    today = date.today()
+    if new_date < today:
+        return jsonify({'success': False, 'message': '新的有效期不能早于今天'}), 400
+    relist = data.get('relist') is True
+
+    renewed = relisted = skipped = 0
+    try:
+        for product in ProductsUnified.query.filter(ProductsUnified.id.in_(product_ids)).all():
+            if product.product_category == ProductCategory.CRUISE:
+                skipped += 1
+                continue
+            if product.product_category == ProductCategory.TOUR and product.ext_table_id:
+                source = db.session.get(Product, product.ext_table_id)
+                if source:
+                    was_expired = source.valid_until and source.valid_until < today
+                    source.valid_until = new_date
+                    # 过期下架只改了来源表，所以上架状态以来源表为准，再写回统一产品表
+                    if relist and was_expired and source.product_status == 'inactive':
+                        source.product_status = 'active'
+                        relisted += 1
+                    product.product_status = source.product_status or 'active'
+            elif product.product_category == ProductCategory.VISA and product.ext_table_id:
+                source = db.session.get(VisaTypes, product.ext_table_id)
+                if source:
+                    source.valid_until = datetime.combine(new_date, datetime.min.time())
+            product.valid_until = new_date
+            product.updated_by = current_user.username
+            renewed += 1
+        if not renewed:
+            db.session.rollback()
+            return jsonify({'success': False, 'message': '没有可续期的产品（邮轮请重新导入报价）'}), 400
+        db.session.commit()
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'success': False, 'message': f'续期失败: {str(e)}'}), 500
+
+    message = f'已续期 {renewed} 个产品，有效期至 {new_date}'
+    if relisted:
+        message += f'，其中 {relisted} 个重新上架'
+    if skipped:
+        message += f'；跳过 {skipped} 个邮轮产品（请重新导入报价）'
+    return jsonify({'success': True, 'message': message, 'renewed_count': renewed, 'relisted_count': relisted})
 
 
 @products_bp.route('/status/<int:product_id>', methods=['POST'])

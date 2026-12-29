@@ -143,6 +143,14 @@
                         <option value="inactive" {% if current_status == 'inactive' %}selected{% endif %}>下架</option>
                     </select>
                 </div>
+                <div class="col-md-2">
+                    <label class="form-label" for="expiryFilter">有效期</label>
+                    <select name="expiry" id="expiryFilter" class="form-select" onchange="this.form.submit()">
+                        <option value="">全部</option>
+                        <option value="expired" {% if current_expiry == 'expired' %}selected{% endif %}>已过期</option>
+                        <option value="soon" {% if current_expiry == 'soon' %}selected{% endif %}>30天内到期</option>
+                    </select>
+                </div>
                 <div class="{{ 'col-md-2' if cruise else 'col-md-3' }}">
                     <label class="form-label">搜索</label>
                     <input type="text" name="keyword" class="form-control"
@@ -198,6 +206,17 @@
                 <span class="text-muted">（共 {{ pagination.total }} 个产品）</span>
             </div>
             <div class="ms-auto d-flex gap-2">
+                {% if current_user.role.name == 'staff' %}
+                {% if expired_products %}
+                <button type="button" class="btn btn-warning btn-sm" onclick="openRenew(EXPIRED_PRODUCTS, false)"
+                        title="当前筛选条件下所有已过期的产品，包括其他页">
+                    <i class="fas fa-calendar-plus me-1"></i> 续期全部过期 ({{ expired_products|length }})
+                </button>
+                {% endif %}
+                <button type="button" id="bulkRenewBtn" class="btn btn-outline-warning btn-sm d-none" onclick="openRenew(selectedProducts())">
+                    <i class="fas fa-calendar-plus me-1"></i> 续期选中 (<span id="bulkRenewCount">0</span>)
+                </button>
+                {% endif %}
                 <!-- 批量删除按钮（选中产品后显示） -->
                 <button type="button" id="bulkDeleteBtn" class="btn btn-danger btn-sm d-none"
                         onclick="confirmBulkDelete()">
@@ -302,6 +321,10 @@
                                 </small>
                                 {% else %}
                                 <span class="text-muted">-</span>
+                                {% endif %}
+                                {% if product.product_category != 'cruise' and current_user.role.name == 'staff' %}
+                                <button type="button" class="btn btn-link btn-sm p-0 d-block small" data-id="{{ product.id }}" data-name="{{ product.product_name }}"
+                                        onclick="openRenew([{id: Number(this.dataset.id), name: this.dataset.name}])">续期</button>
                                 {% endif %}
                             </td>
                             <td>
@@ -485,6 +508,40 @@
 </script>
 {% endif %}
 
+<!-- 续期模态框（单个、选中、全部过期共用） -->
+<div class="modal fade" id="renewModal" tabindex="-1" aria-labelledby="renewTitle">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="renewTitle">续期 <span id="renewCount"></span> 个产品</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body">
+                <div class="border rounded bg-light px-3 py-2 mb-3" style="max-height: 160px; overflow-y: auto;">
+                    <ul id="renewList" class="mb-0 ps-3 small text-muted"></ul>
+                </div>
+                <label class="form-label" for="renewDate">新的有效期至</label>
+                <input type="date" id="renewDate" class="form-control mb-2">
+                <div class="btn-group btn-group-sm mb-3" role="group" aria-label="从今天起">
+                    <button type="button" class="btn btn-outline-secondary" onclick="setRenewMonths(1)">1个月</button>
+                    <button type="button" class="btn btn-outline-secondary" onclick="setRenewMonths(3)">3个月</button>
+                    <button type="button" class="btn btn-outline-secondary" onclick="setRenewMonths(6)">半年</button>
+                    <button type="button" class="btn btn-outline-secondary" onclick="setRenewMonths(12)">1年</button>
+                </div>
+                <div class="form-check">
+                    <input type="checkbox" class="form-check-input" id="renewRelist" checked>
+                    <label class="form-check-label" for="renewRelist">已过期且下架的旅游产品，同时重新上架</label>
+                </div>
+                <div class="form-text">草稿不会被上架。续期只改有效期，不改价格，请确认供应商价格仍然有效。</div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                <button type="button" id="renewConfirm" class="btn btn-warning" onclick="submitRenew()">确认续期</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- 批量删除确认模态框 -->
 <div class="modal fade" id="bulkDeleteModal" tabindex="-1">
     <div class="modal-dialog">
@@ -550,6 +607,74 @@ function confirmDelete(productId, productName) {
 }
 
 // ========================================
+// 续期
+// ========================================
+const EXPIRED_PRODUCTS = {{ expired_products|tojson }};
+let renewIds = [];
+
+function selectedProducts() {
+    return Array.from(document.querySelectorAll('.product-checkbox:checked'))
+        .map(cb => ({ id: Number(cb.value), name: cb.dataset.productName }));
+}
+
+// 从今天起算；按本地时间拼日期，toISOString 会因时差差一天
+function setRenewMonths(months) {
+    const now = new Date();
+    const d = new Date(now.getFullYear(), now.getMonth() + months, 1);
+    const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    d.setDate(Math.min(now.getDate(), lastDay));
+    const pad = n => String(n).padStart(2, '0');
+    document.getElementById('renewDate').value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+// relist：是否默认勾选重新上架。续期全部过期时默认不勾，免得老产品一次全放到网站上
+function openRenew(items, relist = true) {
+    if (!items.length) return;
+    renewIds = items.map(item => item.id);
+    document.getElementById('renewCount').textContent = items.length;
+    document.getElementById('renewList').replaceChildren(...items.map(item => {
+        const li = document.createElement('li');
+        li.textContent = item.name;
+        return li;
+    }));
+    document.getElementById('renewRelist').checked = relist;
+    setRenewMonths(12);
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('renewModal')).show();
+}
+
+function submitRenew() {
+    const validUntil = document.getElementById('renewDate').value;
+    if (!validUntil) {
+        alert('请选择新的有效期');
+        return;
+    }
+    const btn = document.getElementById('renewConfirm');
+    btn.disabled = true;
+    fetch('{{ url_for("products.bulk_renew") }}', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': document.querySelector('meta[name="csrf-token"]')?.content || ''
+        },
+        body: JSON.stringify({
+            product_ids: renewIds,
+            valid_until: validUntil,
+            relist: document.getElementById('renewRelist').checked
+        })
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (!data.success) throw new Error(data.message);
+        alert(data.message);
+        location.reload();
+    })
+    .catch(error => {
+        alert('续期失败：' + error.message);
+        btn.disabled = false;
+    });
+}
+
+// ========================================
 // 批量删除
 // ========================================
 
@@ -575,6 +700,12 @@ function updateBulkSelectionState() {
     const btn = document.getElementById('bulkDeleteBtn');
     btn.classList.toggle('d-none', checkedCount === 0);
     document.getElementById('bulkSelectedCount').textContent = checkedCount;
+
+    const renewBtn = document.getElementById('bulkRenewBtn');
+    if (renewBtn) {
+        renewBtn.classList.toggle('d-none', checkedCount === 0);
+        document.getElementById('bulkRenewCount').textContent = checkedCount;
+    }
 }
 
 // 弹出批量删除确认框
