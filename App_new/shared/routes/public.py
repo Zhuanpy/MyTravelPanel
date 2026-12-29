@@ -67,16 +67,16 @@ def index():
     # 从数据库获取公司信息
     company_info = CompanyInfo.query.first()
     
-    # 获取精选旅游产品（最多6个）
-    today = date.today()
+    # 上架中的产品（下方统计数量用）
     active_product_filter = or_(
         Product.product_status == 'active',
         Product.product_status.is_(None),
         Product.product_status == ''
     )
-    tour_packages_query = Product.query.filter(active_product_filter).order_by(Product.is_featured.desc(), Product.created_at.desc()).limit(6)
-    
-    tour_packages_raw = tour_packages_query.all()
+
+    # 获取精选旅游产品（最多6个，按国家/供应商分散挑选，每天轮换）
+    from App_new.business.tour.services.featured_products import get_featured_products
+    tour_packages_raw = get_featured_products(limit=6)
     
     # 转换为模板需要的格式
     tour_packages = []

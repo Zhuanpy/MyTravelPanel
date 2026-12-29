@@ -661,14 +661,9 @@ def public_home():
     # 获取公司信息
     company_info = CompanyInfo.query.first()
 
-    # 获取精选旅游产品（最多6个）
-    tour_packages_raw = Product.query.filter(
-        or_(
-            Product.product_status == 'active',
-            Product.product_status.is_(None),
-            Product.product_status == ''
-        )
-    ).order_by(Product.is_featured.desc(), Product.created_at.desc()).limit(6).all()
+    # 获取精选旅游产品（最多6个，与电脑版首页同一套选品）
+    from App_new.business.tour.services.featured_products import get_featured_products
+    tour_packages_raw = get_featured_products(limit=6)
 
     # 转换为模板需要的格式
     tour_packages = []
