@@ -1464,24 +1464,16 @@ def void_eo(eo_id):
             usage.status = 'reversed'
             usage.description = f'EO作废冲销 - {eo.eo_number}'
 
-        # 冲销对应的日记账分录（source_type='eo' 的记录）
-        journal_reversed = False
-        from App_new.finance.models.journal_entry import JournalEntry
-        journal_entry = JournalEntry.query.filter(
-            JournalEntry.source_type == 'eo',
-            JournalEntry.source_id == eo.id,
-            JournalEntry.status == 'posted'
-        ).first()
-
-        if journal_entry:
-            try:
-                reversal = journal_entry.reverse(user=current_user.username if current_user else None)
-                if reversal:
-                    db.session.add(reversal)
-                    journal_reversed = True
-            except Exception as je_err:
-                import logging
-                logging.getLogger(__name__).warning(f"冲销EO日记账失败: {str(je_err)}")
+        # 冲销对应的日记账分录
+        # 必须走 reverse_entries_for：它会跳过 REV- 冲销分录。取消付款后再作废时，
+        # 名下仍 posted 的只剩冲销分录，若再冲一次会把成本又加回来
+        from App_new.finance.services.journal_sync import reverse_entries_for
+        reversed_count, _ = reverse_entries_for(
+            'eo', eo.id,
+            user=current_user.username if current_user else None,
+            reason=f'EO作废 {eo.eo_number}'
+        )
+        journal_reversed = reversed_count > 0
 
         # 更新状态为作废
         eo.status = 'void'
@@ -1528,29 +1520,19 @@ def cancel_payment(eo_id):
         # 因为 EO 还存在，预付账款仍然被占用
         # 只有作废 EO 时才会返还预付账款
 
-        # 处理日记账（如有）
-        journal_reversed = False
         prepayment_usages = PrepaymentUsage.query.filter(
             PrepaymentUsage.eo_id == eo.id,
             PrepaymentUsage.status == 'confirmed'
         ).all()
-        for usage in prepayment_usages:
-            if usage.journal_entry_id:
-                from App_new.finance.models.journal_entry import JournalEntry
-                journal = JournalEntry.query.get(usage.journal_entry_id)
-                if journal and journal.status == 'posted':
-                    # 创建冲销分录
-                    try:
-                        reversal = journal.reverse(
-                            reason=f'取消EO付款 {eo.eo_number}',
-                            user=current_user.username if current_user else None
-                        )
-                        if reversal:
-                            db.session.add(reversal)
-                            journal_reversed = True
-                    except Exception as je_err:
-                        import logging
-                        logging.getLogger(__name__).warning(f"冲销日记账失败: {str(je_err)}")
+
+        # 冲销该EO的付款分录（银行/预付都要冲），否则重新付款会重复入账
+        from App_new.finance.services.journal_sync import reverse_entries_for, has_posted_entries
+        reversed_count, _ = reverse_entries_for(
+            'eo', eo.id,
+            user=current_user.username if current_user else None,
+            reason=f'取消EO付款 {eo.eo_number}'
+        )
+        journal_failed = has_posted_entries('eo', eo.id)
 
         # 清除付款信息
         old_payment_no = eo.payment_no
@@ -1566,8 +1548,10 @@ def cancel_payment(eo_id):
         message = f'EO {eo.eo_number} 付款已取消'
         if prepayment_usages:
             message += '（预付账款仍被占用，作废EO时才会释放）'
-        if journal_reversed:
-            message += '，日记账已冲销'
+        if reversed_count:
+            message += f'，已冲销 {reversed_count} 条日记账'
+        if journal_failed:
+            message += '；注意：仍有日记账未能冲销，请到总账手工处理'
 
         return jsonify({
             'success': True,

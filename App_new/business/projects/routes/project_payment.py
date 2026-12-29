@@ -229,6 +229,8 @@ def cancel_payment(payment_id):
             eo.paid_date = None
             eo.pay_amount = None
             eo.payment_remarks = None
+            # 必须同步清掉付款标志，否则 REF 编辑页仍按"已付款"锁定成本价，EO 也无法重新付款
+            eo.is_paid = False
             eo.status = 'confirmed'
 
         # 如果使用了预付账款，恢复余额
@@ -252,10 +254,30 @@ def cancel_payment(payment_id):
                     usage.status = 'reversed'
                     usage.description = f'付款取消冲销 ({payment.payment_no})'
 
+        # 冲销各EO的付款分录，否则重新付款会重复入账
+        from App_new.finance.services.journal_sync import reverse_entries_for, has_posted_entries
+        reversed_count = 0
+        failed_eos = []
+        for eo in eos:
+            count, _ = reverse_entries_for(
+                'eo', eo.id,
+                user=current_user.username if current_user else None,
+                reason=f'取消付款 {payment.payment_no}'
+            )
+            reversed_count += count
+            if has_posted_entries('eo', eo.id):
+                failed_eos.append(eo.eo_number)
+
         payment.status = 'cancelled'
         db.session.commit()
 
-        return jsonify({'success': True, 'message': f'付款记录 {payment.payment_no} 已取消，{len(eos)} 个EO已恢复'})
+        message = f'付款记录 {payment.payment_no} 已取消，{len(eos)} 个EO已恢复'
+        if reversed_count:
+            message += f'，已冲销 {reversed_count} 条日记账'
+        if failed_eos:
+            message += f"；注意：{', '.join(failed_eos)} 仍有日记账未能冲销，请到总账手工处理"
+
+        return jsonify({'success': True, 'message': message})
 
     except Exception as e:
         db.session.rollback()
