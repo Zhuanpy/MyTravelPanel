@@ -39,6 +39,17 @@ def infer_flight_year(month, day, min_date=None, today=None):
     return today.year
 
 
+def _roll_year(dt, base):
+    """dt 与 base 按同一年份解析时，若 dt 反而早了半年以上，说明跨年了，补到次年
+
+    例：base=31 Dec 2026，dt=1 Jan 2026 → 1 Jan 2027。
+    只早一两天的不动（如跨日期变更线，当地到达日可能早于出发日）。
+    """
+    if (base - dt).days > 180:
+        return dt.replace(year=dt.year + 1)
+    return dt
+
+
 def _apply_inferred_years(flights, today=None):
     """按推断出的年份重算各航段的星期（dep_date 形如 13APR，本身不带年份）"""
     prev = None
@@ -107,7 +118,7 @@ def parse_format_trip(text):
             continue
         flight["arr_time"] = m.group(2).replace(":", "")
         arr_date = datetime.strptime(m.group(3), "%d %B %Y")
-        flight["next_day"] = arr_date.date() > dep_date.date()
+        flight["next_day"] = _roll_year(arr_date, dep_date).date() > dep_date.date()
 
         flight["arr_airport_name"] = m.group(1).strip()
         flight["dep_code"] = _find_iata_near(block, flight["dep_airport_name"])
@@ -176,7 +187,7 @@ def parse_format_ctrip(text, year=None):
             "arr_time": arr_time.replace(":", ""),
             "dep_date": dep_date.strftime("%d%b").upper(),
             "dep_day": DAY_ABBR[dep_date.weekday()],
-            "next_day": arr_date.date() > dep_date.date(),
+            "next_day": _roll_year(arr_date, dep_date).date() > dep_date.date(),
         })
 
     return flights
@@ -344,7 +355,7 @@ def parse_format_google(text, year=None):
             arr_time = arr_next.group(2).replace(":", "")
             try:
                 arr_date = datetime.strptime(f"{arr_next.group(1)} {year}", "%B %d %Y")
-                next_day = arr_date.date() > dep_date.date()
+                next_day = _roll_year(arr_date, dep_date).date() > dep_date.date()
             except ValueError:
                 pass
         elif arr_same:
@@ -485,7 +496,6 @@ def parse_format_airline_web(text, year=None):
             # dep_dt 可能是到达日期，如果出发时间>到达时间，出发日期=到达日期-1天
             if dep_time_int > arr_time_int:
                 # 跨天：出发在前一天
-                from datetime import timedelta
                 dep_date_obj = dep_dt - timedelta(days=1)
                 next_day = True
             else:
@@ -659,7 +669,6 @@ def parse_format_ctrip_detail(text, year=None):
             dep_time_int = int(dep_time.replace(':', ''))
             arr_time_int = int(arr_time.replace(':', ''))
             if dep_time_int > arr_time_int:
-                from datetime import timedelta
                 dep_dt = arr_dt - timedelta(days=1)
             else:
                 dep_dt = arr_dt
@@ -668,10 +677,15 @@ def parse_format_ctrip_detail(text, year=None):
             continue
 
         # 兜底：后一段不可能早于上一段到达日出发（头部日期只代表第一段）
-        if prev_arr_date and dep_dt.date() < prev_arr_date:
-            dep_dt = datetime.combine(prev_arr_date, datetime.min.time())
+        if prev_arr_date:
+            prev_arr_dt = datetime.combine(prev_arr_date, datetime.min.time())
+            # 先处理跨年（12/31 之后的 Jan 1），否则会被下面误改回上一段日期
+            dep_dt = _roll_year(dep_dt, prev_arr_dt)
+            if dep_dt < prev_arr_dt:
+                dep_dt = prev_arr_dt
 
         if arr_dt:
+            arr_dt = _roll_year(arr_dt, dep_dt)
             next_day = arr_dt.date() > dep_dt.date()
         else:
             # 没有到达日期时，简单判断：到达时间 < 出发时间视为跨天
@@ -992,7 +1006,7 @@ def parse_format_sq_itinerary(text, year=None):
                 k += 2
                 continue
 
-            next_day = bool(arr_dt and arr_dt.date() > dep_dt.date())
+            next_day = bool(arr_dt and _roll_year(arr_dt, dep_dt).date() > dep_dt.date())
 
             flights.append({
                 "airline": airline,
