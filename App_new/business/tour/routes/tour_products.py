@@ -283,21 +283,13 @@ def product_list():
     # 全局检查：过期产品自动下架
     from datetime import date
     today = date.today()
-    expired_active = Product.query.filter(
-        Product.product_status == 'active',
-        Product.valid_until.isnot(None),
-        Product.valid_until < today
-    ).all()
-    auto_delisted = []
-    for p in expired_active:
-        p.product_status = 'inactive'
-        auto_delisted.append(p.product_name)
-    if auto_delisted:
-        try:
-            db.session.commit()
+    try:
+        from App_new.business.tour.services.product_expiry import delist_expired_products
+        auto_delisted = delist_expired_products(today)
+        if auto_delisted:
             flash(f'以下 {len(auto_delisted)} 个产品已过期，已自动下架：{"、".join(auto_delisted)}', 'warning')
-        except Exception:
-            db.session.rollback()
+    except Exception as e:
+        current_app.logger.error(f'过期产品自动下架失败: {e}')
 
     # 添加产品显示属性
     for product in products:

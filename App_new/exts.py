@@ -128,6 +128,22 @@ def _register_scheduler_jobs(app):
         )
         print("Registered job: auto_generate_checklist_todos (daily at 8:00 AM)")
 
+        # 任务4：过期旅游产品自动下架（每小时一次，服务重启错过也能很快补上）
+        def job_delist_expired_products():
+            with app.app_context():
+                from App_new.business.tour.services.product_expiry import delist_expired_products
+                names = delist_expired_products()
+                if names:
+                    print(f"过期产品自动下架 {len(names)} 个：{'、'.join(names)}")
+
+        scheduler.add_job(
+            id='delist_expired_products',
+            func=job_delist_expired_products,
+            trigger=CronTrigger(minute=5),
+            replace_existing=True
+        )
+        print("Registered job: delist_expired_products (hourly at :05)")
+
     except Exception as je:
         print(f"注册定时任务失败: {je}")
 

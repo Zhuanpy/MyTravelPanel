@@ -620,16 +620,13 @@ def tour_packages():
             except:
                 pass
         
-        # 只显示有效的产品（有效期检查）
-        # 注意：如果valid_until为None，表示永久有效
-        # 如果valid_until已过期，仍然显示（可能用户需要查看历史产品）
-        # 如果需要严格过滤过期产品，可以取消下面的注释
-        # query = query.filter(
-        #     or_(
-        #         Product.valid_until.is_(None),
-        #         Product.valid_until >= today
-        #     )
-        # )
+        # 只显示未过期的产品（valid_until 为空表示永久有效）
+        query = query.filter(
+            or_(
+                Product.valid_until.is_(None),
+                Product.valid_until >= today
+            )
+        )
         
         # 排序：精选优先，然后按创建时间倒序
         query = query.order_by(Product.is_featured.desc(), Product.created_at.desc())
@@ -683,10 +680,9 @@ def tour_packages():
                 'includes': includes[:4] if includes else ['专业导游', '优质服务']
             })
         
-        # 获取国家列表（用于下拉选择）；label 显示英文方便查找，value 仍用库中值以便筛选
-        country_rows = db.session.query(ProductCity.country_name).filter(
-            ProductCity.country_name.isnot(None)
-        ).distinct().order_by(ProductCity.country_name).all()
+        # 国家/城市下拉只列有在售且未过期产品的；label 显示英文方便查找，value 仍用库中值以便筛选
+        from App_new.business.tour.services.package_filters import get_package_filter_options
+        country_values, cities = get_package_filter_options(country, city)
         # 中文→英文映射（来自签证国家对照表）
         cn_en = {}
         try:
@@ -710,30 +706,12 @@ def tour_packages():
             '瑞士': 'Switzerland', '美国': 'United States', '加拿大': 'Canada', '俄罗斯': 'Russia',
         }
         countries = []
-        for c in country_rows:
-            if not c[0]:
-                continue
-            val = c[0]
+        for val in country_values:
             key = val.strip()
             label = cn_en.get(key) or cn_en_fallback.get(key) or val
             countries.append({'value': val, 'label': label})
         # 按英文标签排序，方便查找
         countries.sort(key=lambda x: x['label'].lower())
-        
-        # 根据选择的国家获取城市列表
-        cities = []
-        if country:
-            cities = db.session.query(ProductCity.city_name).filter(
-                ProductCity.country_name == country,
-                ProductCity.city_name.isnot(None)
-            ).distinct().order_by(ProductCity.city_name).all()
-            cities = [c[0] for c in cities if c[0]]
-        else:
-            # 如果没有选择国家，显示所有城市
-            cities = db.session.query(Product.city_name).filter(
-                Product.city_name.isnot(None)
-            ).distinct().order_by(Product.city_name).all()
-            cities = [c[0] for c in cities if c[0]]
         
         return render_template('guest/tour/tour_packages.html',
                              packages=packages,

@@ -896,6 +896,14 @@ def tour_packages():
         except:
             pass
 
+    # 只显示未过期的产品（valid_until 为空表示永久有效）
+    query = query.filter(
+        or_(
+            Product.valid_until.is_(None),
+            Product.valid_until >= today
+        )
+    )
+
     # 排序
     query = query.order_by(Product.is_featured.desc(), Product.created_at.desc())
 
@@ -944,25 +952,9 @@ def tour_packages():
             'highlights': highlights[:5] if highlights else ['精彩行程', '专业服务']
         })
 
-    # 获取国家和城市列表
-    countries = db.session.query(ProductCity.country_name).filter(
-        ProductCity.country_name.isnot(None)
-    ).distinct().order_by(ProductCity.country_name).all()
-    countries = [c[0] for c in countries if c[0]]
-
-    # 根据选择的国家获取城市列表
-    cities = []
-    if country:
-        cities = db.session.query(ProductCity.city_name).filter(
-            ProductCity.country_name == country,
-            ProductCity.city_name.isnot(None)
-        ).distinct().order_by(ProductCity.city_name).all()
-        cities = [c[0] for c in cities if c[0]]
-    else:
-        cities = db.session.query(Product.city_name).filter(
-            Product.city_name.isnot(None)
-        ).distinct().order_by(Product.city_name).all()
-        cities = [c[0] for c in cities if c[0]]
+    # 国家/城市下拉只列有在售且未过期产品的
+    from App_new.business.tour.services.package_filters import get_package_filter_options
+    countries, cities = get_package_filter_options(country, city)
 
     return render_template('mobile/tour_packages.html',
                          packages=packages,

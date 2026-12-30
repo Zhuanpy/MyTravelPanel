@@ -422,7 +422,7 @@
     <form id="filterForm" class="filter-section" method="get" action="{{ url_for('mobile.tour_packages') }}">
 
         <div class="filter-row">
-            <select name="country" class="filter-select" onchange="this.form.submit()">
+            <select name="country" class="filter-select" onchange="this.form.city.value=''; this.form.submit()">
                 <option value="">选择国家</option>
                 {% for c in countries %}
                 <option value="{{ c }}" {{ 'selected' if country == c else '' }}>{{ c }}</option>
