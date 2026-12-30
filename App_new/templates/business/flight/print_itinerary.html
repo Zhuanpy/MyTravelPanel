@@ -48,7 +48,7 @@
             border-radius: 6px;
             margin: 0 5px;
         }
-        .no-print .btn-print { background: #059669; color: white; }
+        .no-print .btn-print { background: #1F3A5F; color: white; }
         .no-print .btn-back { background: #6b7280; color: white; }
         /* 显示开关 */
         .print-toggles {
@@ -102,9 +102,9 @@
             padding-bottom: 10px;
         }
         .company-logo img { height: 64px; width: auto; display: block; }
-        /* 配色跟网站/logo 走：主色绿 #10b981，标题/强调用深一档 #059669，正文深灰；抬头下方 logo 三色线 */
+        /* 配色求稳重：标题/强调/顶线用深藏蓝 #1F3A5F，次级线条用灰蓝 #8A9BB0，正文深灰；绿色只表示已确认状态；抬头下方 logo 三色线 */
         .company-info { text-align: right; font-size: 11px; line-height: 1.55; color: #333; }
-        .company-info .company-name-en { font-size: 14px; font-weight: bold; color: #059669; letter-spacing: 0.3px; margin-bottom: 2px; }
+        .company-info .company-name-en { font-size: 14px; font-weight: bold; color: #1F3A5F; letter-spacing: 0.3px; margin-bottom: 2px; }
         /* 三色线用 border 而非背景色：打印默认不出背景色，border 始终会打印 */
         .brand-rule { display: flex; margin-bottom: 5px; }
         .brand-rule span { flex: 1; border-top: 3px solid; }
@@ -132,7 +132,7 @@
         /* 标题 */
         /* 标题区偏左排布：标题、中文副标题、订单号竖排靠左；出单日期靠右与订单号底部对齐 */
         .itinerary-title { display: flex; justify-content: space-between; align-items: flex-end; margin: 18px 0 15px; }
-        .itinerary-title h2 { font-size: 22px; font-weight: bold; text-transform: uppercase; letter-spacing: 2px; color: #059669; margin: 0; line-height: 1.2; }
+        .itinerary-title h2 { font-size: 22px; font-weight: bold; text-transform: uppercase; letter-spacing: 2px; color: #1F3A5F; margin: 0; line-height: 1.2; }
         .itinerary-title .subtitle { font-size: 12px; color: #666; margin-top: 2px; }
         .itinerary-title .booking-ref { font-size: 12px; color: #333; margin-top: 6px; }
         .itinerary-title .booking-ref strong { letter-spacing: 0.5px; }
@@ -145,7 +145,7 @@
             font-size: 13px;
             font-weight: bold;
             margin: 15px 0 8px 0;
-            color: #059669;  /* 不加下划线：紧跟的表格/卡片自带绿色顶线，叠两条线会显得重 */
+            color: #1F3A5F;  /* 不加下划线：紧跟的表格/卡片自带深色顶线，叠两条线会显得重 */
         }
         table {
             width: 100%;
@@ -161,27 +161,27 @@
         }
         table th {
             background: transparent;
-            border-top: 2px solid #10b981;
-            border-bottom: 1px solid #10b981;
+            border-top: 2px solid #1F3A5F;
+            border-bottom: 1px solid #8A9BB0;
             font-weight: bold;
             font-size: 11px;
         }
-        table tbody tr:last-child td { border-bottom: 1px solid #10b981; }
+        table tbody tr:last-child td { border-bottom: 1px solid #8A9BB0; }
         /* 表头/标签下方的中文小字（双语显示） */
         .cn-sub { display: block; font-weight: normal; font-size: 9px; color: #666; margin-top: 1px; }
 
         /* 航段卡片 */
         .seg-card {
             border: 1px solid #ccc;
-            border-top: none;  /* 顶边由卡头的 2px 绿线承担 */
+            border-top: none;  /* 顶边由卡头的 2px 深色线承担 */
             margin-bottom: 10px;
             overflow: hidden;
         }
         .seg-card-header {
-            background: #ecfdf5;  /* 浅绿底；打印需保留底色，见 print-color-adjust */
+            background: #F3F5F8;  /* 浅灰蓝底；打印需保留底色，见 print-color-adjust */
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
-            border-top: 2px solid #10b981;
+            border-top: 2px solid #1F3A5F;
             padding: 8px 16px;
             display: flex;
             justify-content: space-between;
@@ -189,7 +189,7 @@
             border-bottom: 1px solid #ddd;
             font-size: 12px;
         }
-        .seg-flight-info { font-weight: bold; font-size: 13px; color: #059669; }
+        .seg-flight-info { font-weight: bold; font-size: 13px; color: #1F3A5F; }
         .seg-flight-info .airline { font-weight: normal; color: #555; margin-left: 8px; }
         .seg-card-body { padding: 14px 16px; }
         .seg-route {
@@ -231,7 +231,7 @@
         .seg-arrow-line {
             display: block;
             height: 0;
-            border-top: 1px solid #10b981;  /* 用 border 不用背景色：打印默认不出背景色 */
+            border-top: 1px solid #8A9BB0;  /* 用 border 不用背景色：打印默认不出背景色 */
             position: relative;
             margin: 0 5px;
         }
@@ -241,7 +241,7 @@
             right: -4px;
             top: -7px;
             font-size: 9px;
-            color: #10b981;
+            color: #8A9BB0;
         }
         .seg-details {
             display: flex;
@@ -261,8 +261,8 @@
 
         /* 航段内的乘客票务表（PNR/票号/座位/行李 按 乘客×航段） */
         .seg-pax-table { margin: 10px 0 0; font-size: 10px; table-layout: fixed; }
-        /* 卡头已有绿色粗线，卡内表格只用浅色细线分隔，避免一张卡里三条绿线 */
-        .seg-pax-table th { border-top: 1px solid #d1fae5; border-bottom: 1px solid #a7f3d0; }
+        /* 卡头已有深色粗线，卡内表格只用浅色细线分隔，避免一张卡里三条重线 */
+        .seg-pax-table th { border-top: 1px solid #D5DCE5; border-bottom: 1px solid #D5DCE5; }
         .seg-pax-table tbody tr:last-child td { border-bottom: none; }
         .seg-pax-table th {
             background: transparent;
