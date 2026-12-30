@@ -437,7 +437,7 @@ def add_product():
             city_id = None
             if city_name:
                 from App_new.business.tour.models.Packagemodels import ProductCity
-                city = ProductCity.query.filter_by(city_name=city_name).first()
+                city = ProductCity.find_by_name(city_name)
                 if not city:
                     # 自动创建城市记录
                     country_name = request.form.get('country_name') or '未知'
@@ -449,6 +449,7 @@ def add_product():
                     db.session.add(city)
                     db.session.flush()  # 获取新创建的城市ID
                 city_id = city.id
+                city_name = city.city_name
 
             # 安全转换数字字段
             duration_days = request.form.get('duration_days', '').strip()
@@ -1170,7 +1171,7 @@ def edit_product(product_id):
             city_id = None
             if city_name:
                 from App_new.business.tour.models.Packagemodels import ProductCity
-                city = ProductCity.query.filter_by(city_name=city_name).first()
+                city = ProductCity.find_by_name(city_name)
                 if not city:
                     # 自动创建城市记录
                     country_name = request.form.get('country_name') or '未知'
@@ -1182,6 +1183,7 @@ def edit_product(product_id):
                     db.session.add(city)
                     db.session.flush()
                 city_id = city.id
+                city_name = city.city_name
 
             product.product_name = request.form['product_name']
             product.supplier_id = supplier_id
@@ -1366,7 +1368,7 @@ def _apply_product_fields(product, data):
             from App_new.business.tour.models.Packagemodels import ProductCity
             city_name = (value or '').strip()
             if city_name:
-                city = ProductCity.query.filter_by(city_name=city_name).first()
+                city = ProductCity.find_by_name(city_name)
                 if not city:
                     country_name = data.get('country_name') or '未知'
                     city = ProductCity(city_name=city_name, display_name=city_name,
@@ -1374,7 +1376,7 @@ def _apply_product_fields(product, data):
                     db.session.add(city)
                     db.session.flush()
                 product.city_id = city.id
-                product.city_name = city_name
+                product.city_name = city.city_name
             else:
                 product.city_id = None
                 product.city_name = None
@@ -2214,7 +2216,7 @@ def import_excel():
                 city_id = None
                 if city_name:
                     from App_new.business.tour.models.Packagemodels import ProductCity
-                    city = ProductCity.query.filter_by(city_name=city_name).first()
+                    city = ProductCity.find_by_name(city_name)
                     if not city:
                         # 自动创建城市记录
                         country_name = str(row['国家']).strip() if pd.notna(row.get('国家')) else '未知'
@@ -2226,6 +2228,7 @@ def import_excel():
                         db.session.add(city)
                         db.session.flush()
                     city_id = city.id
+                    city_name = city.city_name
 
                 # 处理 product_code，如果为空则自动生成（使用统一编号规则）
                 from App_new.shared.models.business_types import generate_product_code as gen_code

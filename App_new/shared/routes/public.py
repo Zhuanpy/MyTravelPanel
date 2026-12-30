@@ -561,10 +561,11 @@ def tour_packages():
                     Product.product_name.like(f'%{destination}%'),
                     Product.city_name.like(f'%{destination}%'),
                     Product.destination_city.like(f'%{destination}%'),
-                    # 国家名（首页搜索框常直接输入国家）；用子查询避免与上面的 join 重复
+                    # 国家名、城市中文显示名（如 民丹岛）；用子查询避免与上面的 join 重复
                     Product.city_id.in_(
-                        db.session.query(ProductCity.id).filter(
-                            ProductCity.country_name.like(f'%{destination}%')))
+                        db.session.query(ProductCity.id).filter(or_(
+                            ProductCity.country_name.like(f'%{destination}%'),
+                            ProductCity.display_name.like(f'%{destination}%'))))
                 )
             )
         

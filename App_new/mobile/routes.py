@@ -838,7 +838,11 @@ def tour_packages():
         query = query.filter(
             or_(
                 Product.city_name.like(f'%{destination}%'),
-                Product.destination_city.like(f'%{destination}%')
+                Product.destination_city.like(f'%{destination}%'),
+                # 城市中文显示名（如 民丹岛）
+                Product.city_id.in_(
+                    db.session.query(ProductCity.id).filter(
+                        ProductCity.display_name.like(f'%{destination}%')))
             )
         )
 

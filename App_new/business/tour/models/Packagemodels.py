@@ -353,6 +353,21 @@ class ProductCity(db.Model):
     display_name = db.Column(db.String(100))  # 显示名字
 
     @classmethod
+    def find_by_name(cls, name):
+        """按城市名查找；查不到时，若是英文城市的中文显示名（如 民丹岛→Bintan）也算匹配
+
+        避免录入/导入时因中英文写法不同重复建城市。只认英文城市名的显示名，
+        因为「昆明→云南」这类显示名是省内城市，不是同一个地方。
+        """
+        city = cls.query.filter_by(city_name=name).first()
+        if city:
+            return city
+        for c in cls.query.filter_by(display_name=name).order_by(cls.id).all():
+            if c.city_name and c.city_name.isascii():
+                return c
+        return None
+
+    @classmethod
     def get_country_name_by_city(cls, city_name):
         """
         通过城市名获取第一个匹配的国家名
