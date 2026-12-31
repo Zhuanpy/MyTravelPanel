@@ -1209,12 +1209,13 @@ def get_email_templates(company_id):
     """获取可用的邮件模板列表"""
     try:
         from App_new.business.projects.models.project import EmailTemplate
+        from App_new.utils.email_vars import template_to_dict
         templates = EmailTemplate.query.filter_by(is_active=True).order_by(
             EmailTemplate.category, EmailTemplate.name
         ).all()
         return jsonify({
             'success': True,
-            'templates': [t.to_dict() for t in templates]
+            'templates': [template_to_dict(t) for t in templates]
         })
     except Exception as e:
         return jsonify({'success': False, 'message': str(e)}), 500
@@ -1257,6 +1258,11 @@ def send_company_email(company_id):
             return jsonify({'success': False, 'message': '请填写邮件主题'}), 400
         if not body:
             return jsonify({'success': False, 'message': '请填写邮件内容'}), 400
+
+        # 服务端兜底替换通用变量，避免占位符发给收件人
+        from App_new.utils.email_vars import replace_common_vars
+        subject = replace_common_vars(subject)
+        body = replace_common_vars(body)
 
         # 解析收件人（支持逗号/分号分隔）
         recipients = [e.strip() for e in re.split(r'[,;，；]', recipients_str) if e.strip()]

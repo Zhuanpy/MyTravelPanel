@@ -773,10 +773,11 @@ def get_email_templates(project_id):
     """获取可用的邮件模板列表"""
     try:
         from App_new.business.projects.models.project import EmailTemplate
+        from App_new.utils.email_vars import template_to_dict
         templates = EmailTemplate.query.filter_by(is_active=True).order_by(EmailTemplate.category, EmailTemplate.name).all()
         return jsonify({
             'success': True,
-            'templates': [t.to_dict() for t in templates]
+            'templates': [template_to_dict(t) for t in templates]
         })
     except Exception as e:
         return jsonify({'success': False, 'message': str(e)}), 500
@@ -890,7 +891,9 @@ def _replace_email_vars(text, header, invoice=None):
 
     for k, v in replacements.items():
         text = text.replace(k, v or '')
-    return text
+
+    from App_new.utils.email_vars import replace_common_vars
+    return replace_common_vars(text)
 
 
 @bp.route('/<int:project_id>/email/send', methods=['POST'])

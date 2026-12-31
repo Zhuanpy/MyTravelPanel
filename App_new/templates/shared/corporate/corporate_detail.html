@@ -1000,13 +1000,6 @@ function toggleContactEmail(cb) {
     input.value = emails.join(', ');
 }
 
-// SOA 对账月份：16 号及以后取当月，15 号及以前取上个月（月底或次月初发送都对应同一个月）
-function getSoaMonth(now) {
-    var names = ['January','February','March','April','May','June','July','August','September','October','November','December'];
-    var d = new Date(now.getFullYear(), now.getMonth() - (now.getDate() <= 15 ? 1 : 0), 1);
-    return names[d.getMonth()] + ' ' + d.getFullYear();
-}
-
 // 应用模板：替换变量并填入主题和正文
 function applyTemplate() {
     var select = document.getElementById('emailTemplate');
@@ -1020,7 +1013,6 @@ function applyTemplate() {
     var vars = {
         '{company}': companyName,
         '{contact}': contactPerson,
-        '{soa_month}': getSoaMonth(new Date()),
         '{today}': (function(){var d=new Date(),m=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];return ('0'+d.getDate()).slice(-2)+m[d.getMonth()]+d.getFullYear();})()
     };
 
