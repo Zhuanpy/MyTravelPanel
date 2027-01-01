@@ -684,10 +684,14 @@ def report_ledger():
                 result = opening_query.scalar()
                 opening_balance = Decimal(str(result)) if result else Decimal('0')
 
+            # 余额按科目自己的方向显示：收入、负债等贷方科目，贷方余额为正
+            sign = -1 if account.balance_direction == 'credit' else 1
+            opening_balance = opening_balance * sign + 0  # 加 0 避免显示 -0.00
+
             # 构建总账数据
             running_balance = opening_balance
             for line in lines:
-                running_balance += (line.debit or Decimal('0')) - (line.credit or Decimal('0'))
+                running_balance += sign * ((line.debit or Decimal('0')) - (line.credit or Decimal('0')))
                 ledger_data.append({
                     'date': line.entry.entry_date,
                     'entry_id': line.entry.id,
@@ -704,6 +708,10 @@ def report_ledger():
                                    selected_account=account,
                                    ledger_data=ledger_data,
                                    opening_balance=opening_balance,
+                                   closing_balance=running_balance,
+                                   total_debit=sum((x['debit'] or Decimal('0') for x in ledger_data), Decimal('0')),
+                                   total_credit=sum((x['credit'] or Decimal('0') for x in ledger_data), Decimal('0')),
+                                   company_name='JOYFUL ESCAPES PTE LTD',
                                    start_date=start_date,
                                    end_date=end_date)
 
