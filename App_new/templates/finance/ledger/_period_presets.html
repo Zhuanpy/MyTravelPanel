@@ -14,18 +14,16 @@
 <script>
 function applyPeriod(button, start, end) {
     const form = button.closest('form');
-    const root = form || document;
     const fill = (selector, value) => {
-        const input = root.querySelector(selector);
+        const input = form.querySelector(selector);
         if (input) input.value = value;
     };
-    fill('[name="start_date"], [name="date_from"], #startDate', start);
-    fill('[name="end_date"], [name="date_to"], #endDate', end);
+    fill('[name="start_date"], [name="date_from"]', start);
+    fill('[name="end_date"], [name="date_to"]', end);
     fill('[name="as_of_date"]', end);
     // 按日期区间筛选时月份不生效，清掉免得误会
     fill('[name="month"]', '');
-    // 日记账列表没有表单，用页面自己的筛选函数
-    if (form) form.requestSubmit(); else applyFilters();
+    form.requestSubmit();
 }
 </script>
 {% endif %}

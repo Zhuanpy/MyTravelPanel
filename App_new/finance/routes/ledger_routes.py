@@ -16,6 +16,7 @@ from decimal import Decimal
 from sqlalchemy import func, case
 from decimal import InvalidOperation
 import logging
+import re
 
 logger = logging.getLogger(__name__)
 
@@ -539,13 +540,65 @@ def journal_entries():
                            end_date=end_date)
 
 
+def _entry_source_url(entry):
+    """分录来源单据的地址；单据已删除或编号对不上（id 被新单据复用）时返回 None"""
+    from App_new.business.projects.models.eo import ProjectEO
+    from App_new.business.projects.models.invoice import ProjectInvoice
+    from App_new.business.projects.models.receipt import ProjectReceipt
+    from App_new.finance.models.operating_expense import OperatingExpense
+
+    number = (entry.source_number or '').removeprefix('REV-')
+    if number.startswith('COMM-ACCRUAL-'):
+        return url_for('ledger_routes.commission_accrual')
+    sources = {
+        'invoice': (ProjectInvoice, 'invoice_number', 'business_projects.project_invoice.invoice_detail', 'invoice_id'),
+        'receipt': (ProjectReceipt, 'receipt_number', 'business_projects.project_receipt.receipt_detail', 'receipt_id'),
+        'eo': (ProjectEO, 'eo_number', 'business_projects.project_eo.eo_detail', 'eo_id'),
+        'operating_expense': (OperatingExpense, 'expense_number', 'ledger_routes.operating_expense_detail', 'expense_id'),
+    }
+    if entry.source_type not in sources or not entry.source_id:
+        return None
+    model, number_field, endpoint, arg = sources[entry.source_type]
+    document = db.session.get(model, entry.source_id)
+    if document is None or getattr(document, number_field) != number:
+        return None
+    return url_for(endpoint, **{arg: document.id})
+
+
+def _entry_reversal_links(entry):
+    """返回 (冲销本分录的分录, 本分录冲销的原分录)
+
+    reversed_entry_id 一直没存上，只能靠冲销分录备注里写的原分录编号来找。
+    """
+    reversal = original = None
+    if entry.status == 'reversed':
+        reversal = JournalEntry.query.filter(
+            JournalEntry.source_number.like('REV-%'),
+            JournalEntry.remarks.contains(entry.entry_number, autoescape=True)
+        ).order_by(JournalEntry.id.desc()).first()
+    if (entry.source_number or '').startswith('REV-'):
+        match = re.search(r'JE\d+', entry.remarks or '')
+        if match:
+            original = JournalEntry.query.filter_by(entry_number=match.group()).first()
+    return reversal, original
+
+
 @ledger_blue.route('/journal-entries/<int:entry_id>')
 @login_required
 @staff_only
 def journal_entry_detail(entry_id):
     """日记账分录详情"""
     entry = JournalEntry.query.get_or_404(entry_id)
-    return render_template('finance/ledger/journal_entry_detail.html', entry=entry)
+    reversal, original = _entry_reversal_links(entry)
+    # 科目点进去看分录所在财年的分类账
+    fy_start = fiscal_year_start(entry.entry_date)
+    fy_end = fy_start.replace(year=fy_start.year + 1) - timedelta(days=1)
+    return render_template('finance/ledger/journal_entry_detail.html', entry=entry,
+                           source_url=_entry_source_url(entry), reversal=reversal, original=original,
+                           ledger_urls={line.account_id: _account_ledger_url(line.account_id, fy_start, fy_end)
+                                        for line in entry.lines},
+                           today=date.today(), today_fy=fiscal_year_start(date.today()).year + 1,
+                           entry_fy=fy_start.year + 1)
 
 
 @ledger_blue.route('/journal-entries/add', methods=['GET', 'POST'])
