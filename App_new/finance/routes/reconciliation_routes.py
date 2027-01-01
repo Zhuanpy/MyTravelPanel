@@ -1925,16 +1925,16 @@ def get_eo_compare_data():
                 'status': repay.status
             })
 
-        # 查询运营费用记录（银行转账方式的已确认/已付款记录，用于支出匹配）
+        # 查询运营费用记录（银行转账方式的已付款记录，用于支出匹配；待支付的还没有银行流水）
         from App_new.finance.models.operating_expense import OperatingExpense
         oe_query = OperatingExpense.query.filter(
-            OperatingExpense.status.in_(['confirmed', 'paid']),
+            OperatingExpense.status == 'paid',
             OperatingExpense.payment_method == 'bank_transfer'
         )
         if start_date:
-            oe_query = oe_query.filter(OperatingExpense.expense_date >= start_date - timedelta(days=7))
+            oe_query = oe_query.filter(OperatingExpense.cash_date >= start_date - timedelta(days=7))
         if end_date:
-            oe_query = oe_query.filter(OperatingExpense.expense_date <= end_date)
+            oe_query = oe_query.filter(OperatingExpense.cash_date <= end_date)
 
         matched_oe_ids = db.session.query(BankTransactionMatch.match_id).filter(
             BankTransactionMatch.match_type == 'operating_expense'
@@ -1946,7 +1946,7 @@ def get_eo_compare_data():
         elif status == 'reconciled':
             # 运营费用暂无独立核对状态字段，已核对等同于已匹配
             oe_query = oe_query.filter(OperatingExpense.id.in_(matched_oe_ids))
-        operating_expenses = oe_query.order_by(desc(OperatingExpense.expense_date)).limit(100).all()
+        operating_expenses = oe_query.order_by(desc(OperatingExpense.cash_date)).limit(100).all()
 
         operating_expense_data = []
         for oe in operating_expenses:
@@ -1957,7 +1957,7 @@ def get_eo_compare_data():
                 'id': oe.id,
                 'record_type': 'operating_expense',
                 'number': oe.expense_number,
-                'date': oe.expense_date.isoformat() if oe.expense_date else '',
+                'date': oe.cash_date.isoformat() if oe.cash_date else '',
                 'amount': float(oe.amount) if oe.amount else 0,
                 'currency': oe.currency or 'SGD',
                 'supplier_name': oe.payee_name or (oe.expense_account.name if oe.expense_account else '运营费用'),
@@ -2144,14 +2144,14 @@ def eo_auto_match_suggestions():
             BankTransactionMatch.match_type == 'operating_expense'
         ).subquery()
         oe_query = OperatingExpense.query.filter(
-            OperatingExpense.status.in_(['confirmed', 'paid']),
+            OperatingExpense.status == 'paid',
             OperatingExpense.payment_method == 'bank_transfer',
             ~OperatingExpense.id.in_(matched_oe_ids)
         )
         if start_date:
-            oe_query = oe_query.filter(OperatingExpense.expense_date >= start_date - timedelta(days=14))
+            oe_query = oe_query.filter(OperatingExpense.cash_date >= start_date - timedelta(days=14))
         if end_date:
-            oe_query = oe_query.filter(OperatingExpense.expense_date <= end_date)
+            oe_query = oe_query.filter(OperatingExpense.cash_date <= end_date)
         unmatched_operating_expenses = oe_query.all() if query_operating_expense else []
 
         # 构建编号索引，用于REF优先匹配
@@ -2565,7 +2565,7 @@ def calculate_operating_expense_match_score(transaction, expense):
 
     # 日期匹配
     tx_date = transaction.transaction_date
-    oe_date = expense.expense_date
+    oe_date = expense.cash_date
 
     score = 40
     if tx_date and oe_date:

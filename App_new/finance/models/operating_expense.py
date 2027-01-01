@@ -2,6 +2,7 @@
 """运营费用模型 - Operating Expense（付款给运营成本，不关联项目）"""
 
 from App_new.exts import db
+from sqlalchemy.ext.hybrid import hybrid_property
 from datetime import datetime
 from decimal import Decimal
 
@@ -45,12 +46,20 @@ class OperatingExpense(db.Model):
     # 日记账关联
     journal_entry_id = db.Column(db.Integer, db.ForeignKey('project_journal_entries.id'), nullable=True, comment='日记账分录ID')
 
+    # 实际付款日期：待支付的为空；加这一列之前的已付款记录也为空，按费用日期算
+    paid_date = db.Column(db.Date, nullable=True, comment='实际付款日期')
+
+    # 来源结算单：提成自动生成的费用单才有值
+    settlement_batch_id = db.Column(db.Integer, db.ForeignKey('settlement_batches.id'), nullable=True,
+                                    index=True, comment='来源结算单ID')
+
     # 时间信息
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     created_by = db.Column(db.String(50), nullable=True, comment='创建人')
 
     # 关联关系 - 使用 primaryjoin 显式指定连接条件
+    settlement_batch = db.relationship('SettlementBatch', foreign_keys=[settlement_batch_id])
     expense_account = db.relationship(
         'ChartOfAccount',
         primaryjoin='OperatingExpense.expense_account_id == ChartOfAccount.id',
@@ -69,6 +78,15 @@ class OperatingExpense(db.Model):
         foreign_keys=[journal_entry_id],
         lazy='joined'
     )
+
+    @hybrid_property
+    def cash_date(self):
+        """钱实际出账的日期，银行对账用"""
+        return self.paid_date or self.expense_date
+
+    @cash_date.expression
+    def cash_date(cls):
+        return db.func.coalesce(cls.paid_date, cls.expense_date)
 
     def __repr__(self):
         return f'<OperatingExpense {self.expense_number}: {self.amount} {self.currency}>'
@@ -128,7 +146,7 @@ class OperatingExpense(db.Model):
         """状态显示"""
         status_map = {
             'draft': 'Draft 草稿',
-            'confirmed': 'Confirmed 已确认',
+            'confirmed': 'Pending Payment 待支付',
             'paid': 'Paid 已付款',
             'cancelled': 'Cancelled 已取消'
         }

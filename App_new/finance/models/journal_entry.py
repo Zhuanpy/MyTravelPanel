@@ -288,6 +288,7 @@ class JournalEntry(db.Model):
         """从营业费用单创建分录
         借: 费用科目（费用单上选的那个）
         贷: 银行存款（费用单指定的，没指定就用默认的 1002）
+            待支付的费用单钱还没出去，贷 2300 其他应付款
 
         费用单和发票/收款/EO 不同——它自己带 expense_account_id，
         科目由录入时决定，这里不猜。
@@ -318,8 +319,13 @@ class JournalEntry(db.Model):
         ))
 
         # 银行存款 (贷)
-        credit_account_id = expense.bank_account_id
-        if not credit_account_id:
+        unpaid = expense.status == 'confirmed'
+        if unpaid:
+            payable = ChartOfAccount.get_by_code('2300')
+            credit_account_id = payable.id if payable else None
+        else:
+            credit_account_id = expense.bank_account_id
+        if not credit_account_id and not unpaid:
             default_bank = ChartOfAccount.get_by_code('1002')
             credit_account_id = default_bank.id if default_bank else None
         if not credit_account_id:
@@ -330,7 +336,8 @@ class JournalEntry(db.Model):
             account_id=credit_account_id,
             debit=Decimal('0'),
             credit=expense.amount,
-            memo=f'Payment for {expense.description}'
+            memo=(f'Payable for {expense.description}' if unpaid
+                  else f'Payment for {expense.description}')
         ))
 
         entry.total_amount = expense.amount

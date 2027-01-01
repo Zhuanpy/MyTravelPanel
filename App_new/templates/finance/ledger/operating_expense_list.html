@@ -124,7 +124,7 @@
         </div>
         <div class="stat-card confirmed">
             <div class="stat-value">{{ stats.confirmed }}</div>
-            <div class="stat-label">Confirmed 已确认</div>
+            <div class="stat-label">Pending Payment 待支付</div>
         </div>
         <div class="stat-card paid">
             <div class="stat-value">{{ stats.paid }}</div>
@@ -140,7 +140,7 @@
                 <select class="form-select" name="status">
                     <option value="">All 全部</option>
                     <option value="draft" {% if current_status == 'draft' %}selected{% endif %}>Draft 草稿</option>
-                    <option value="confirmed" {% if current_status == 'confirmed' %}selected{% endif %}>Confirmed 已确认</option>
+                    <option value="confirmed" {% if current_status == 'confirmed' %}selected{% endif %}>Pending Payment 待支付</option>
                     <option value="paid" {% if current_status == 'paid' %}selected{% endif %}>Paid 已付款</option>
                     <option value="cancelled" {% if current_status == 'cancelled' %}selected{% endif %}>Cancelled 已取消</option>
                 </select>
@@ -212,9 +212,18 @@
                                class="btn btn-outline-secondary" title="Edit 编辑">
                                 <i class="fas fa-edit"></i>
                             </a>
+                            <button type="button" class="btn btn-outline-warning"
+                                    onclick="confirmExpense({{ expense.id }}, 'unpaid')" title="Pending Payment 设为待支付">
+                                <i class="fas fa-clock"></i>
+                            </button>
                             <button type="button" class="btn btn-outline-success"
-                                    onclick="confirmExpense({{ expense.id }})" title="Confirm 确认">
+                                    onclick="confirmExpense({{ expense.id }}, 'paid')" title="Paid 确认已付款">
                                 <i class="fas fa-check"></i>
+                            </button>
+                            {% elif expense.status == 'confirmed' and not expense.settlement_batch_id %}
+                            <button type="button" class="btn btn-outline-success"
+                                    onclick="payExpense({{ expense.id }})" title="Pay 付款">
+                                <i class="fas fa-money-check"></i>
                             </button>
                             {% endif %}
                         </div>
@@ -234,22 +243,30 @@
 </div>
 
 <script>
-function confirmExpense(id) {
-    if (confirm('确认此费用单？确认后将生成日记账分录。')) {
-        fetch(`/ledger/operating-expenses/${id}/confirm`, {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'}
-        })
-        .then(response => response.json())
-        .then(data => {
-            if (data.success) {
-                alert(data.message);
-                location.reload();
-            } else {
-                alert('Failed: ' + data.message);
-            }
-        });
-    }
+// mode: unpaid=待支付，paid=已付款
+function confirmExpense(id, mode) {
+    const tip = mode === 'unpaid'
+        ? '设为待支付？费用会马上入账，银行余额不变。'
+        : '确认已经付款？会生成日记账分录，并从银行账扣除。';
+    if (confirm(tip)) postExpense(`/ledger/operating-expenses/${id}/confirm`, {mode: mode});
+}
+
+function payExpense(id) {
+    const paidDate = prompt('请输入实际付款日期（YYYY-MM-DD）', new Date().toLocaleDateString('sv'));
+    if (paidDate) postExpense(`/ledger/operating-expenses/${id}/pay`, {paid_date: paidDate.trim()});
+}
+
+function postExpense(url, body) {
+    fetch(url, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token() }}'},
+        body: JSON.stringify(body)
+    })
+    .then(response => response.json())
+    .then(data => {
+        alert(data.success ? data.message : 'Failed: ' + data.message);
+        if (data.success) location.reload();
+    });
 }
 </script>
 {% endblock %}

@@ -1491,6 +1491,15 @@ def performance_settlement_export():
         return redirect(url_for('statement_routes.performance_settlement'))
 
 
+def _create_commission_expenses(batch):
+    """新结算单按员工生成待支付的提成费用单（不 commit）"""
+    from App_new.finance.services.commission_expense import create_batch_expenses
+
+    db.session.flush()
+    rows = _build_batch_report(batch.id)['person_rows']
+    return create_batch_expenses(batch, rows, datetime.now().date(), batch.settled_by)[0]
+
+
 @statement_blue.route('/batch_settle_performance', methods=['POST'])
 @csrf.exempt
 @login_required
@@ -1647,11 +1656,15 @@ def batch_settle_performance():
         batch.total_sales_profit = total_sales
         batch.total_company_profit = total_company
 
+        # 按员工生成待支付的提成费用单，和结算单同一个事务
+        expenses = _create_commission_expenses(batch)
+
         db.session.commit()
 
         return jsonify({
             'success': True,
-            'message': f'结算单 {batch.batch_number} 创建成功，包含 {len(unsettled)} 个项目',
+            'message': (f'结算单 {batch.batch_number} 创建成功，包含 {len(unsettled)} 个项目'
+                        f'，已生成 {len(expenses)} 张待支付提成费用单'),
             'count': len(unsettled),
             'batch_number': batch.batch_number,
             'batch_id': batch.id
@@ -1761,9 +1774,13 @@ def batch_settle_all_filtered():
         batch.total_sales_profit = total_sales
         batch.total_company_profit = total_company
 
+        # 按员工生成待支付的提成费用单，和结算单同一个事务
+        expenses = _create_commission_expenses(batch)
+
         db.session.commit()
 
-        msg = f'结算单 {batch.batch_number} 创建成功，包含 {len(settleable_ids)} 个项目'
+        msg = (f'结算单 {batch.batch_number} 创建成功，包含 {len(settleable_ids)} 个项目'
+               f'，已生成 {len(expenses)} 张待支付提成费用单')
         if cannot_settle_hids:
             msg += f'（跳过 {len(cannot_settle_hids)} 个不满足条件的项目）'
 
@@ -1907,6 +1924,7 @@ def _build_batch_report(batch_id):
     for key, s in staff_summary.items():
         uid = int(key.split('_')[-1])
         row = person_map.setdefault(uid, {
+            'user_id': uid,
             'name': s['name'],
             'operator_profit': 0, 'operator_projects': 0,
             'sales_profit': 0, 'sales_projects': 0,
@@ -1959,6 +1977,9 @@ def _build_batch_report(batch_id):
 @staff_only
 def settlement_batch_detail(batch_id):
     """结算单详情页面"""
+    from App_new.finance.routes.ledger_routes import fiscal_year_start
+    from App_new.finance.services.commission_expense import get_batch_expenses
+
     report = _build_batch_report(batch_id)
     batch = report['batch']
     all_projects = report['all_projects']
@@ -2032,7 +2053,9 @@ def settlement_batch_detail(batch_id):
                          project_pagination=project_pagination,
                          operator_options=operator_options,
                          salesperson_options=salesperson_options,
-                         project_staff_display=project_staff_display)
+                         project_staff_display=project_staff_display,
+                         payout_expenses=get_batch_expenses(batch.id),
+                         fiscal_start=fiscal_year_start(datetime.now().date()).isoformat())
 
 
 def _batch_report_rows(report):
@@ -2365,12 +2388,18 @@ def settlement_batch_cancel(batch_id):
             project.settled_by = None
             project.settlement_batch_id = None
 
+        # 待支付的提成费用单一起取消并冲销
+        from App_new.finance.services.commission_expense import cancel_batch_expenses
+        cancelled_expenses = cancel_batch_expenses(
+            batch_id, current_user.username if current_user else 'unknown')
+
         batch.status = 'cancelled'
         db.session.commit()
 
         return jsonify({
             'success': True,
             'message': f'结算单 {batch.batch_number} 已撤销，{len(projects)} 个项目已恢复为未结算'
+                       + (f'，{cancelled_expenses} 张提成费用单已取消' if cancelled_expenses else '')
         })
 
     except Exception as e:
@@ -2394,12 +2423,19 @@ def settlement_batch_payout(batch_id):
       pay    标记为已结算，日期可指定（实际转账日常常不是操作那天）
       update 已标记后修改日期和备注
       unpay  撤回标记
+
+    提成费用单跟着走：标记时付款，改日期时重付，撤回时变回待支付。
+    旧结算单没有费用单，标记时传 create_expense=true 才补生成；否则只改标记。
     """
     try:
         from App_new.finance.models.settlement_batch import SettlementBatch
+        from App_new.finance.services.commission_expense import (
+            change_payment_date, create_and_pay, get_batch_expenses,
+            pay_batch_expenses, undo_batch_payment)
         from datetime import datetime
 
-        batch = SettlementBatch.query.get_or_404(batch_id)
+        # 锁住这张单，避免连点两次生成两份费用
+        batch = SettlementBatch.query.filter_by(id=batch_id).with_for_update().first_or_404()
         data = request.get_json(silent=True) or {}
         action = data.get('action', 'pay')
         operator = current_user.username if current_user else 'unknown'
@@ -2427,6 +2463,17 @@ def settlement_batch_payout(batch_id):
             batch.payout_by = operator
             msg = f'结算单 {batch.batch_number} 已标记为公司已结算'
 
+            if get_batch_expenses(batch_id):
+                expenses = pay_batch_expenses(batch, batch.payout_date.date(), operator)
+                msg += f'，{len(expenses)} 张提成费用单已付款，共 {sum(e.amount for e in expenses):.2f}'
+            elif data.get('create_expense'):
+                expenses, skipped = create_and_pay(
+                    batch, _build_batch_report(batch_id)['person_rows'],
+                    batch.payout_date.date(), operator, data.get('accounts'))
+                msg += f'，已生成 {len(expenses)} 张运营费用单，共 {sum(e.amount for e in expenses):.2f}'
+                if skipped:
+                    msg += f'（{"、".join(skipped)} 合计不大于 0，未生成）'
+
         elif action == 'update':
             if batch.payout_status != 'paid':
                 return jsonify({'success': False, 'message': '该结算单尚未标记为公司已结算，无法修改'}), 400
@@ -2436,6 +2483,11 @@ def settlement_batch_payout(batch_id):
             batch.payout_by = operator
             msg = f'结算单 {batch.batch_number} 的公司结算信息已更新'
 
+            # 付款日期变了，付款分录按新日期重记
+            changed = change_payment_date(batch, batch.payout_date.date(), operator)
+            if changed:
+                msg += f'，{changed} 张提成费用单已改付款日期'
+
         else:
             if batch.payout_status != 'paid':
                 return jsonify({'success': False, 'message': '该结算单尚未标记为公司已结算'}), 400
@@ -2444,6 +2496,9 @@ def settlement_batch_payout(batch_id):
             batch.payout_by = None
             batch.payout_remarks = None
             msg = f'结算单 {batch.batch_number} 的公司结算标记已撤回'
+            count = undo_batch_payment(batch_id, operator)
+            if count:
+                msg += f'，{count} 张提成费用单已变回待支付'
 
         db.session.commit()
         return jsonify({'success': True, 'message': msg})
@@ -2455,6 +2510,28 @@ def settlement_batch_payout(batch_id):
     except Exception as e:
         db.session.rollback()
         return jsonify({'success': False, 'message': f'操作失败: {str(e)}'}), 500
+
+
+@statement_blue.route('/settlement_batches/<int:batch_id>/expense_account', methods=['POST'])
+@csrf.exempt
+@login_required
+@staff_only
+def settlement_batch_expense_account(batch_id):
+    """付款前修改某个员工提成的费用科目（7000 利润提成 / 7100 董事费用）"""
+    try:
+        from App_new.finance.models.settlement_batch import SettlementBatch
+        from App_new.finance.services.commission_expense import change_batch_expense_account
+
+        batch = SettlementBatch.query.get_or_404(batch_id)
+        data = request.get_json(silent=True) or {}
+        expense = change_batch_expense_account(
+            batch, data.get('expense_id'), str(data.get('code') or ''),
+            current_user.username if current_user else 'unknown')
+        db.session.commit()
+        return jsonify({'success': True, 'message': f'{expense.payee_name} 的费用科目已改为 {data["code"]}'})
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'success': False, 'message': f'修改失败: {str(e)}'}), 400
 
 
 @statement_blue.route('/download_report/<report_type>', methods=['GET'])

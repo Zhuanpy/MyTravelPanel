@@ -1804,6 +1804,7 @@ def operating_expense_export():
         rows.append([
             e.expense_number,
             e.expense_date,
+            e.cash_date if e.status == 'paid' else None,
             e.expense_account.code if e.expense_account else '',
             e.expense_account.name if e.expense_account else '',
             e.description or '',
@@ -1821,12 +1822,13 @@ def operating_expense_export():
 
     # 不同币种不能相加，按币种各出一行合计
     total_rows = [
-        ['Total 合计', None, '', '', '不含已取消 Excl. cancelled', '', cur, float(amount), '', '', '', '', '']
+        ['Total 合计', None, None, '', '', '不含已取消 Excl. cancelled', '', cur, float(amount), '', '', '', '', '']
         for cur, amount in sorted(totals.items())
     ]
     columns = [
         ('费用单号 Expense No.', 24, None),
         ('日期 Date', 13, 'yyyy-mm-dd'),
+        ('付款日期 Paid Date', 20, 'yyyy-mm-dd'),
         ('科目代码 Code', 16, None),
         ('科目 Account', 30, None),
         ('描述 Description', 42, None),
@@ -1982,77 +1984,60 @@ def operating_expense_edit(expense_id):
 @staff_only
 @csrf.exempt
 def operating_expense_confirm(expense_id):
-    """确认运营费用（生成日记账分录）"""
+    """确认草稿费用单并过账
+
+    mode=unpaid 待支付（贷其他应付款）；mode=paid 已付款（贷银行，默认，兼容旧调用）
+    """
     from App_new.finance.models.operating_expense import OperatingExpense
+    from App_new.finance.services import expense_posting
 
     expense = OperatingExpense.query.get_or_404(expense_id)
-
-    if expense.status != 'draft':
-        return jsonify({'success': False, 'message': '只能确认草稿状态的费用单'})
+    mode = (request.get_json(silent=True) or {}).get('mode', 'paid')
+    user = current_user.email if current_user else 'system'
 
     try:
-        # 生成日记账分录
-        entry_number = JournalEntry._generate_entry_number()
-
-        journal_entry = JournalEntry(
-            entry_number=entry_number,
-            entry_date=expense.expense_date,
-            source_type='operating_expense',
-            source_id=expense.id,
-            source_number=expense.expense_number,
-            description=f'Operating Expense - {expense.description}',
-            currency=expense.currency,
-            status='posted',
-            posted_at=datetime.utcnow(),
-            posted_by=current_user.email if current_user else 'system',
-            created_by=current_user.email if current_user else 'system'
-        )
-
-        # 借：费用科目
-        debit_line = JournalEntryLine(
-            line_no=1,
-            account_id=expense.expense_account_id,
-            debit=expense.amount,
-            credit=Decimal('0'),
-            memo=expense.description
-        )
-        journal_entry.lines.append(debit_line)
-
-        # 贷：银行/现金科目
-        if expense.bank_account_id:
-            credit_account_id = expense.bank_account_id
+        if mode == 'unpaid':
+            expense_posting.confirm_unpaid(expense, user)
+            message = '费用单已设为待支付，费用已入账'
+        elif mode == 'paid':
+            expense_posting.confirm_paid(expense, user)
+            message = '费用单已确认付款并生成日记账分录'
         else:
-            # 默认使用银行科目 1002
-            default_bank = ChartOfAccount.query.filter_by(code='1002').first()
-            credit_account_id = default_bank.id if default_bank else expense.bank_account_id
-
-        credit_line = JournalEntryLine(
-            line_no=2,
-            account_id=credit_account_id,
-            debit=Decimal('0'),
-            credit=expense.amount,
-            memo=f'Payment for {expense.description}'
-        )
-        journal_entry.lines.append(credit_line)
-
-        journal_entry.total_amount = expense.amount
-
-        db.session.add(journal_entry)
-        # 必须先 flush 才拿得到主键。原来直接取 journal_entry.id 得到的是 None，
-        # 外键写不进去——所有费用单的 journal_entry_id 因此一直是空的。
-        db.session.flush()
-
-        # 更新费用单状态
-        expense.status = 'paid'
-        expense.journal_entry_id = journal_entry.id
-
+            raise ValueError(f'不支持的操作: {mode}')
         db.session.commit()
-
-        return jsonify({'success': True, 'message': '费用单已确认并生成日记账分录'})
+        return jsonify({'success': True, 'message': message})
 
     except Exception as e:
         db.session.rollback()
         logger.error(f"确认运营费用失败: {e}")
+        return jsonify({'success': False, 'message': str(e)})
+
+
+@ledger_blue.route('/operating-expenses/<int:expense_id>/pay', methods=['POST'])
+@login_required
+@staff_only
+@csrf.exempt
+def operating_expense_pay(expense_id):
+    """待支付的费用单付款：借 其他应付款 / 贷 银行"""
+    from App_new.finance.models.operating_expense import OperatingExpense
+    from App_new.finance.services import expense_posting
+
+    expense = OperatingExpense.query.get_or_404(expense_id)
+    if expense.settlement_batch_id:
+        return jsonify({'success': False, 'message': '该费用单由结算单生成，请到结算单页面点「标记公司已结算」'})
+
+    try:
+        raw = (request.get_json(silent=True) or {}).get('paid_date') or ''
+        try:
+            paid_date = datetime.strptime(raw, '%Y-%m-%d').date()
+        except ValueError:
+            raise ValueError('付款日期格式应为 YYYY-MM-DD')
+        expense_posting.pay(expense, paid_date, current_user.email if current_user else 'system')
+        db.session.commit()
+        return jsonify({'success': True, 'message': '已付款并生成日记账分录'})
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"运营费用付款失败: {e}")
         return jsonify({'success': False, 'message': str(e)})
 
 
@@ -2069,8 +2054,13 @@ def operating_expense_cancel(expense_id):
     if expense.status == 'cancelled':
         return jsonify({'success': False, 'message': '费用单已取消'})
 
+    if expense.settlement_batch_id:
+        return jsonify({'success': False, 'message': '该费用单由结算单的提成发放生成，请到结算单页面操作'})
+
     try:
-        expense.status = 'cancelled'
+        # 已过账的要同时冲销分录，只改状态会让费用和银行一直多记
+        from App_new.finance.services import expense_posting
+        expense_posting.cancel(expense, current_user.email if current_user else 'system', '费用单取消')
         db.session.commit()
         return jsonify({'success': True, 'message': '费用单已取消'})
     except Exception as e:

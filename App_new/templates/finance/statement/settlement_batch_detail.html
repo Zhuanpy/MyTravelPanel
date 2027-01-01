@@ -116,7 +116,9 @@
         background: #fff;
         border-radius: 10px;
         padding: 22px 24px;
-        width: 380px;
+        width: 420px;
+        max-height: calc(100vh - 32px);
+        overflow-y: auto;
         max-width: calc(100vw - 32px);
         box-shadow: 0 12px 40px rgba(0, 0, 0, .18);
     }
@@ -482,6 +484,37 @@
     </table>
     {% endif %}
 
+    {% if payout_expenses %}
+    <h3 class="section-title"><i class="fas fa-receipt"></i> 提成费用单</h3>
+    <table class="data-table staff-table" style="margin-bottom: 25px;">
+        <thead>
+            <tr><th>费用单</th><th>姓名</th><th>科目</th><th>状态</th><th>付款日期</th><th class="num">金额</th></tr>
+        </thead>
+        <tbody>
+            {% for e in payout_expenses %}
+            <tr>
+                <td><a href="{{ url_for('ledger_routes.operating_expense_detail', expense_id=e.id) }}">{{ e.expense_number }}</a></td>
+                <td>{{ e.payee_name }}</td>
+                <td>
+                    {% if e.status == 'confirmed' %}
+                    {# 付款前可以改科目，董事的份改成 7100 #}
+                    <select onchange="changeExpenseAccount({{ e.id }}, this)" data-old="{{ e.expense_account.code }}" style="font-size: 12px;">
+                        <option value="7000" {{ 'selected' if e.expense_account.code == '7000' }}>7000 利润提成</option>
+                        <option value="7100" {{ 'selected' if e.expense_account.code == '7100' }}>7100 董事费用</option>
+                    </select>
+                    {% else %}
+                    {{ e.expense_account.code }} {{ e.expense_account.name_cn or e.expense_account.name }}
+                    {% endif %}
+                </td>
+                <td>{{ '待支付' if e.status == 'confirmed' else '已付款' }}</td>
+                <td>{{ e.paid_date.strftime('%Y-%m-%d') if e.paid_date else '-' }}</td>
+                <td class="num">{{ "%.2f"|format(e.amount) }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+
     <!-- 项目明细 -->
     <div class="section-bar">
         <h3 class="section-title"><i class="fas fa-list"></i>
@@ -634,6 +667,31 @@
         <textarea id="payoutRemarks" class="payout-input" rows="3"
                   placeholder="选填，例如：8/25 银行转账，8/30 补录"></textarea>
 
+        {# 旧结算单没有费用单，标记时才问要不要补生成 #}
+        <div id="expenseSection">
+            <label style="display: flex; gap: 6px; align-items: center; margin: 12px 0 4px; font-size: 13px; cursor: pointer;">
+                <input type="checkbox" id="createExpense" checked onchange="toggleExpenseRows()">
+                同时生成运营费用并记账
+            </label>
+            <p class="payout-hint" id="expenseHint">借提成费用，贷银行。以前已经发过、记过账的提成请取消勾选</p>
+            <div id="expenseRows">
+                {% for r in person_rows %}
+                <div style="display: flex; gap: 8px; align-items: center; font-size: 13px; margin-bottom: 6px;">
+                    <span style="flex: 1;">{{ r.name }}</span>
+                    <span>{{ "%.2f"|format(r.total_profit) }}</span>
+                    {% if r.total_profit > 0 %}
+                    <select class="expense-account" data-user="{{ r.user_id }}" style="font-size: 12px; width: 120px;">
+                        <option value="7000">7000 利润提成</option>
+                        <option value="7100">7100 董事费用</option>
+                    </select>
+                    {% else %}
+                    <span class="muted" style="width: 120px;">不生成</span>
+                    {% endif %}
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+
         <div class="payout-buttons">
             <button class="action-btn" onclick="closePayoutDialog()">取消</button>
             <button class="action-btn primary" id="payoutSubmit" onclick="submitPayout()">确定</button>
@@ -650,7 +708,30 @@ const PAYOUT_CURRENT = {
     date: '{{ batch.payout_date.strftime("%Y-%m-%d") if batch.payout_date else "" }}',
     remarks: {{ (batch.payout_remarks or '')|tojson }}
 };
+// 本财年第一天：更早的付款不自动记账，避免改动已结账的年度
+const FISCAL_START = '{{ fiscal_start }}';
+// 已有费用单的结算单，标记时自动付款，不用再选
+const HAS_EXPENSES = {{ 'true' if payout_expenses else 'false' }};
 let payoutAction = 'pay';
+
+function toggleExpenseRows() {
+    document.getElementById('expenseRows').hidden = !document.getElementById('createExpense').checked;
+}
+
+// 付款日期落在以前财年时，不允许生成费用
+function syncExpenseByDate() {
+    const box = document.getElementById('createExpense');
+    const date = document.getElementById('payoutDate').value;
+    const tooOld = !!date && date < FISCAL_START;
+    if (tooOld) box.checked = false;
+    else if (box.disabled) box.checked = true;
+    box.disabled = tooOld;
+    document.getElementById('expenseHint').textContent = tooOld
+        ? '付款日期早于 ' + FISCAL_START + '，属于以前财年，只做标记，不记账'
+        : '借提成费用，贷银行。以前已经发过、记过账的提成请取消勾选';
+    toggleExpenseRows();
+}
+document.getElementById('payoutDate').addEventListener('change', syncExpenseByDate);
 
 function openPayoutDialog(action) {
     payoutAction = action;
@@ -665,6 +746,8 @@ function openPayoutDialog(action) {
             : new Date().toLocaleDateString('sv');   // sv locale 天然是 YYYY-MM-DD
     document.getElementById('payoutRemarks').value =
         action === 'update' ? PAYOUT_CURRENT.remarks : '';
+    document.getElementById('expenseSection').hidden = action !== 'pay' || HAS_EXPENSES;
+    syncExpenseByDate();
     document.getElementById('payoutDialog').hidden = false;
 }
 
@@ -678,6 +761,8 @@ async function submitPayout() {
         alert('请选择结算日期');
         return;
     }
+    const accounts = {};
+    document.querySelectorAll('.expense-account').forEach(s => { accounts[s.dataset.user] = s.value; });
     const btn = document.getElementById('payoutSubmit');
     btn.disabled = true;
     try {
@@ -687,6 +772,8 @@ async function submitPayout() {
             body: JSON.stringify({
                 action: payoutAction,
                 payout_date: date,
+                create_expense: payoutAction === 'pay' && !HAS_EXPENSES && document.getElementById('createExpense').checked,
+                accounts: accounts,
                 remarks: document.getElementById('payoutRemarks').value
             })
         });
@@ -703,7 +790,7 @@ async function submitPayout() {
 }
 
 async function setPayout(action) {
-    if (!confirm('撤回「公司已结算」标记？撤回后可以撤销结算单。')) return;
+    if (!confirm('撤回「公司已结算」标记？提成费用单会变回待支付，撤回后可以撤销结算单。')) return;
 
     try {
         const response = await fetch(PAYOUT_URL, {
@@ -719,6 +806,22 @@ async function setPayout(action) {
     }
 }
 
+// 付款前修改费用科目
+async function changeExpenseAccount(expenseId, select) {
+    let data = { success: false, message: '操作失败，请稍后再试' };
+    try {
+        const response = await fetch('{{ url_for("statement_routes.settlement_batch_expense_account", batch_id=batch.id) }}', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ expense_id: expenseId, code: select.value })
+        });
+        data = await response.json();
+    } catch (error) { /* 用默认提示 */ }
+    if (!data.success) select.value = select.dataset.old;
+    else select.dataset.old = select.value;
+    alert(data.message);
+}
+
 // 点遮罩或按 Esc 关闭
 document.getElementById('payoutDialog').addEventListener('click', function (e) {
     if (e.target === this) closePayoutDialog();
@@ -728,7 +831,7 @@ document.addEventListener('keydown', function (e) {
 });
 
 async function cancelBatch() {
-    if (!confirm('确定要撤销此结算单吗？所有关联项目将恢复为未结算状态。')) {
+    if (!confirm('确定要撤销此结算单吗？所有关联项目将恢复为未结算状态，待支付的提成费用单会一起取消。')) {
         return;
     }
 
