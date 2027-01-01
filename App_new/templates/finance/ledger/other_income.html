@@ -17,26 +17,7 @@
 {% endblock %}
 
 {% block extra_css %}
-<style>
-    main > nav, main > .border-bottom, .oi-box {
-        max-width: 1180px;
-        margin-left: auto !important;
-        margin-right: auto !important;
-    }
-    main > .border-bottom h1 { font-size: 20px; margin: 0; }
-    .oi-box { background: #fff; border-radius: 8px; padding: 18px 20px; margin-bottom: 16px; box-shadow: 0 2px 10px rgba(0, 0, 0, .06); font-size: 13px; overflow-x: auto; }
-    .oi-table { width: 100%; border-collapse: collapse; }
-    .oi-table th { background: #f1f8f2; color: #1b5e20; padding: 8px 10px; border-bottom: 2px solid #2E7D32; white-space: nowrap; }
-    .oi-table td { padding: 7px 10px; border-bottom: 1px solid #e9ecef; }
-    .oi-table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-    .oi-table tfoot td { font-weight: 700; background: #fafbfc; }
-    .oi-table tr.off td { color: #a0a8b3; text-decoration: line-through; }
-    .oi-dialog { border: 0; border-radius: 10px; padding: 20px; width: min(1120px, 95vw); font-size: 13px; box-shadow: 0 10px 40px rgba(0, 0, 0, .25); }
-    .oi-dialog::backdrop { background: rgba(0, 0, 0, .35); }
-    .oi-dialog h3 { font-size: 16px; }
-    .oi-dialog td { padding: 4px; border: 0; }
-    .oi-dialog input, .oi-dialog select { width: 100%; padding: 5px 8px; border: 1px solid #d3dae3; border-radius: 6px; }
-</style>
+{% include "finance/ledger/_entry_page_css.html" %}
 {% endblock %}
 
 {% block content %}
@@ -99,12 +80,12 @@
     </table>
 </div>
 
-<dialog class="oi-dialog" id="incomeDialog">
-    <form id="incomeForm">
+<dialog class="oi-dialog" id="entryDialog">
+    <form id="entryForm">
         <h3 id="dialogTitle"></h3>
         <table style="width: 100%;">
             <thead><tr><th style="width: 140px;">到账日期 *</th><th style="width: 170px;">收入科目 *</th><th>描述 *</th><th style="width: 130px;">付款方</th><th style="width: 215px;">到账账户 *</th><th style="width: 110px;">金额 SGD *</th><th style="width: 36px;"></th></tr></thead>
-            <tbody id="incomeRows"></tbody>
+            <tbody id="entryRows"></tbody>
         </table>
         <template id="rowTemplate">
             <tr>
@@ -120,7 +101,7 @@
         <div style="display: flex; gap: 8px; margin-top: 12px;">
             <button type="button" class="btn btn-outline-success btn-sm" id="addRowBtn" onclick="addRow()"><i class="fas fa-plus"></i> 加一行</button>
             <span style="flex: 1;"></span>
-            <button type="button" class="btn btn-outline-secondary btn-sm" onclick="incomeDialog.close()">取消</button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" onclick="entryDialog.close()">取消</button>
             <button type="submit" class="btn btn-success btn-sm" id="saveBtn">保存并入账</button>
         </div>
     </form>
@@ -130,70 +111,9 @@
 {% block extra_js %}
 <script>
 const BASE_URL = '{{ url_for("ledger_routes.other_income_list") }}';
-const incomeDialog = document.getElementById('incomeDialog');
-const incomeRows = document.getElementById('incomeRows');
-let editingId = null;
-
-function addRow(data) {
-    const tr = document.getElementById('rowTemplate').content.firstElementChild.cloneNode(true);
-    const last = incomeRows.lastElementChild;
-    if (!data && last) {
-        // 连续录入同类收入时，带上一行的内容，只需改日期和金额
-        data = rowData(last);
-        data.income_date = data.amount = '';
-    }
-    for (const [name, value] of Object.entries(data || {})) {
-        const input = tr.querySelector(`[name="${name}"]`);
-        if (input) input.value = value;
-    }
-    incomeRows.append(tr);
-}
-
-function removeRow(button) {
-    if (incomeRows.children.length > 1) button.closest('tr').remove();
-}
-
-function rowData(tr) {
-    return Object.fromEntries([...tr.querySelectorAll('[name]')].map(i => [i.name, i.value]));
-}
-
-function openForm(row) {
-    editingId = row ? row.id : null;
-    document.getElementById('dialogTitle').textContent = row ? '编辑收入' : '新增收入';
-    document.getElementById('addRowBtn').hidden = !!row;
-    incomeRows.replaceChildren();
-    addRow(row);
-    incomeRows.querySelector('.remove-row').hidden = !!row;
-    incomeDialog.showModal();
-}
-
-async function send(url, body) {
-    try {
-        const response = await fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token() }}' },
-            body: JSON.stringify(body)
-        });
-        const data = await response.json();
-        if (data.needs_confirm) {
-            if (confirm(data.message + '\n\n可能是重复录入，仍要保存吗？')) await send(url, { ...body, allow_duplicate: true });
-            return;
-        }
-        alert(data.message);
-        if (data.success) location.reload();
-    } catch (error) {
-        alert('操作失败，请刷新页面确认状态后再试');
-    }
-}
-
-document.getElementById('incomeForm').addEventListener('submit', async event => {
-    event.preventDefault();
-    const button = document.getElementById('saveBtn');
-    button.disabled = true;
-    await send(editingId ? `${BASE_URL}/${editingId}/edit` : `${BASE_URL}/add`,
-               { rows: [...incomeRows.children].map(rowData) });
-    button.disabled = false;
-});
+const ENTRY_NOUN = '收入';
+const DATE_FIELD = 'income_date';
+{% include "finance/ledger/_entry_dialog_js.html" %}
 
 function linkBank() {
     if (confirm('把所有未关联的收入，按同一天、同金额关联到银行流水？')) send(`${BASE_URL}/link-bank`, {});

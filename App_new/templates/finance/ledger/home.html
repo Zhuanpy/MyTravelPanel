@@ -221,6 +221,11 @@
                         <span class="name">Other Income 其他收入
                             <span class="desc">银行返现、利息、佣金</span></span>
                     </a>
+                    <a href="{{ url_for('ledger_routes.bank_charge_list') }}" class="lg-link">
+                        <i class="fas fa-receipt"></i>
+                        <span class="name">Bank Charges 银行手续费
+                            <span class="desc">录入，和银行流水对比</span></span>
+                    </a>
                     <a href="{{ url_for('ledger_routes.shareholder_loan_list') }}" class="lg-link">
                         <i class="fas fa-hand-holding-usd"></i>
                         <span class="name">Shareholder Loan 股东借款

@@ -211,9 +211,9 @@
                 <a href="{{ url_for('reconciliation.bank_eo_compare', bank_name=bank_name, account_name=filters.account_name or '') }}" class="btn btn-outline-secondary btn-sm" style="border-color: #6f42c1; color: #6f42c1;">
                     <i class="fas fa-file-invoice-dollar"></i> 支出对比
                 </a>
-                {% if pending_charge_count %}
-                <button type="button" class="btn btn-dark btn-sm" id="bankChargeBtn" title="把银行手续费记入 6600 Bank Charges 并关联流水">
-                    <i class="fas fa-receipt"></i> 手续费入账 ({{ pending_charge_count }})
+                {% if pending_auto_count %}
+                <button type="button" class="btn btn-dark btn-sm" id="bankAutoBtn" title="手续费记入 6600，返现和利息记入 4900，并关联流水">
+                    <i class="fas fa-receipt"></i> 手续费/返现入账 ({{ pending_auto_count }})
                 </button>
                 {% endif %}
             </div>
@@ -677,7 +677,7 @@ document.addEventListener('DOMContentLoaded', function() {
                         });
                     }
                     
-                    if (result.bank_charge_message) message += `\n\n银行手续费:\n${result.bank_charge_message}`;
+                    if (result.bank_auto_message) message += `\n\n自动入账:\n${result.bank_auto_message}`;
 
                     alert(message);
                     location.reload();
@@ -1330,8 +1330,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 })();
             }
 
-            else if (e.target && e.target.closest('#bankChargeBtn')) {
-                recordBankCharges(e.target.closest('#bankChargeBtn'));
+            else if (e.target && e.target.closest('#bankAutoBtn')) {
+                recordBankAutoEntries(e.target.closest('#bankAutoBtn'));
             }
 
             // 记为其他收入：有对应记录就关联，没有就新增并关联
@@ -1360,21 +1360,21 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         });
         
-        async function recordBankCharges(button) {
-            const url = "{{ url_for('reconciliation.record_bank_charges') }}";
+        async function recordBankAutoEntries(button) {
+            const url = "{{ url_for('reconciliation.record_bank_auto_entries') }}";
             button.disabled = true;
             try {
                 const info = await fetch(url).then(r => r.json());
                 if (!info.success) { alert(info.message); return; }
-                const lines = info.items.map(i => `${i.date}   ${i.amount}`).join('\n');
-                if (!info.items.length || !confirm(`以下手续费将记入 6600 Bank Charges 并关联流水：\n\n${lines}\n\n确定入账？`)) return;
+                const lines = info.items.map(i => `${i.date}   ${i.type}   ${i.amount}`).join('\n');
+                if (!info.items.length || !confirm(`以下款项将入账并关联流水（手续费记 6600，返现和利息记 4900）：\n\n${lines}\n\n确定入账？`)) return;
                 const result = await fetch(url, {
                     method: 'POST', headers: { 'X-CSRFToken': '{{ csrf_token() }}' }
                 }).then(r => r.json());
                 alert(result.message);
                 if (result.success) location.reload();
             } catch (error) {
-                console.error('手续费入账错误:', error);
+                console.error('自动入账错误:', error);
                 alert('操作失败，请刷新页面确认状态后再试');
             } finally {
                 button.disabled = false;

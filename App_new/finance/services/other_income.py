@@ -31,24 +31,30 @@ def account_options(codes):
     return [found[c] for c in codes if c in found]
 
 
-def parse_row(raw):
-    """校验一行输入，返回可直接写入模型的字段"""
+def parse_common(raw, date_field, date_label):
+    """校验日期、金额、描述，返回 (日期, 金额, 描述)；银行手续费也用"""
     try:
-        income_date = datetime.strptime(str(raw.get('income_date') or ''), '%Y-%m-%d').date()
+        day = datetime.strptime(str(raw.get(date_field) or ''), '%Y-%m-%d').date()
     except ValueError:
-        raise ValueError('请填写到账日期')
-    if income_date > date.today():
-        raise ValueError(f'{income_date}：到账日期不能晚于今天')
-    _ensure_open(income_date)
+        raise ValueError(f'请填写{date_label}')
+    if day > date.today():
+        raise ValueError(f'{day}：{date_label}不能晚于今天')
+    ensure_open(day)
     try:
         amount = Decimal(str(raw.get('amount'))).quantize(Decimal('0.01'))
     except ArithmeticError:
-        raise ValueError(f'{income_date}：金额格式不正确')
+        raise ValueError(f'{day}：金额格式不正确')
     if not amount.is_finite() or not 0 < amount < Decimal('10000000000'):
-        raise ValueError(f'{income_date}：金额必须大于 0')
+        raise ValueError(f'{day}：金额必须大于 0')
     description = str(raw.get('description') or '').strip()
     if not description:
-        raise ValueError(f'{income_date}：请填写描述')
+        raise ValueError(f'{day}：请填写描述')
+    return day, amount, description[:200]
+
+
+def parse_row(raw):
+    """校验一行输入，返回可直接写入模型的字段"""
+    income_date, amount, description = parse_common(raw, 'income_date', '到账日期')
     accounts = {}
     for field, codes, label in (('income_account_id', INCOME_ACCOUNTS, '收入科目'),
                                 ('bank_account_id', BANK_ACCOUNTS, '到账账户')):
@@ -56,14 +62,14 @@ def parse_row(raw):
         if not account:
             raise ValueError(f'{income_date}：请选择{label}')
         accounts[field] = account.id
-    return {'income_date': income_date, 'amount': amount, 'description': description[:200],
+    return {'income_date': income_date, 'amount': amount, 'description': description,
             'payer_name': str(raw.get('payer_name') or '').strip()[:100] or None, **accounts}
 
 
-def _ensure_open(income_date):
+def ensure_open(day):
     start = current_fiscal_year_start()
-    if income_date < start:
-        raise ValueError(f'{income_date} 在以前财年（{start} 之前），不能在这里改动，请先问会计师')
+    if day < start:
+        raise ValueError(f'{day} 在以前财年（{start} 之前），不能在这里改动，请先问会计师')
 
 
 def _ensure_unique(fields, exclude_id=None):
@@ -125,7 +131,7 @@ def _get_posted(income_id):
     income = OtherIncome.query.filter_by(id=income_id).with_for_update().first()
     if not income or income.status != 'posted':
         raise ValueError('这笔收入不存在或已作废，请刷新页面')
-    _ensure_open(income.income_date)
+    ensure_open(income.income_date)
     return income
 
 

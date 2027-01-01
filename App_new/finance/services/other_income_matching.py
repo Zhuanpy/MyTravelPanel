@@ -5,10 +5,12 @@
 """
 
 from datetime import datetime, timedelta
+from decimal import Decimal
 
 from App_new.exts import db
 from App_new.finance.models.bank_transaction_match import BankTransactionMatch
 from App_new.finance.models.chart_of_account import ChartOfAccount
+from App_new.finance.models.journal_entry import JournalEntry, JournalEntryLine
 from App_new.finance.models.other_income import OtherIncome
 from App_new.finance.models.statement import BankStatement, BankTransaction
 from App_new.finance.services import other_income as income_service
@@ -20,6 +22,10 @@ SGD_BANKS = ('OCBC', 'UOB')
 BANK_CODE = '1002'
 # 手工关联时，登记日期和流水日期允许差几天
 DATE_TOLERANCE = timedelta(days=7)
+INCOME_CODE = '4900'
+# 上传 OCBC 账单时自动入账的银行收入；转账附言里也可能出现这些字，所以排除转账
+BANK_INCOME_TEXT = ('CASH REBATE', 'CARD CVP', 'INTEREST EARNED')
+NOT_BANK_INCOME = ('PAYNOW', 'TRANSFER')
 
 
 def linked_transactions(income_ids):
@@ -80,6 +86,8 @@ def default_description(transaction):
     text = ' '.join((transaction.description or '').split())
     if 'REBATE' in text.upper() or 'CVP' in text.upper():
         return f'{transaction.statement.bank_name} Card Cash Rebate {transaction.transaction_date:%b %Y}'
+    if 'INTEREST EARNED' in text.upper():
+        return f'{transaction.statement.bank_name} Interest Earned {transaction.transaction_date:%b %Y}'
     return (text or transaction.counterparty_name or '')[:200]
 
 
@@ -117,6 +125,50 @@ def create_from_transaction(transaction_id, description, user, allow_duplicate=F
     }], user, allow_duplicate)[0]
     link(transaction, income, user)
     return income
+
+
+def pending_bank_income_query():
+    """本财年 OCBC 还没匹配的返现和利息"""
+    text = BankTransaction.description
+    return _free_transactions().filter(
+        BankStatement.bank_name == 'OCBC', BankTransaction.amount > 0,
+        BankTransaction.transaction_date >= current_fiscal_year_start(),
+        db.or_(*[text.icontains(word) for word in BANK_INCOME_TEXT]),
+        *[~text.icontains(word) for word in NOT_BANK_INCOME]
+    ).order_by(BankTransaction.transaction_date, BankTransaction.id)
+
+
+def _has_manual_entry(transaction):
+    """手工分录记过同额收入的；其他收入单自己的分录编号是 OI- 开头，不算"""
+    day = transaction.transaction_date
+    return db.session.query(JournalEntry.id).join(JournalEntryLine).join(
+        ChartOfAccount, ChartOfAccount.id == JournalEntryLine.account_id
+    ).filter(
+        JournalEntry.source_type == 'manual', JournalEntry.status == 'posted',
+        ~db.func.coalesce(JournalEntry.source_number, '').like('%OI-%'),
+        JournalEntry.entry_date.between(day - DATE_TOLERANCE, day + DATE_TOLERANCE),
+        ChartOfAccount.code == INCOME_CODE, JournalEntryLine.credit == transaction.amount).first() is not None
+
+
+def record_bank_income(user):
+    """返现和利息全部记入其他收入并关联；录过的只关联，可能重复的跳过"""
+    result = {'created': 0, 'linked': 0, 'total': Decimal('0'), 'skipped': []}
+    for transaction_id in [t.id for t in pending_bank_income_query()]:
+        transaction, income, _ = suggest(transaction_id)
+        if income:
+            link(transaction, income, user)
+            result['linked'] += 1
+            continue
+        try:
+            if _has_manual_entry(transaction):
+                raise income_service.DuplicateIncome
+            create_from_transaction(transaction.id, default_description(transaction), user)
+        except income_service.DuplicateIncome:
+            result['skipped'].append(f'{transaction.transaction_date} {transaction.amount:.2f}')
+            continue
+        result['created'] += 1
+        result['total'] += transaction.amount
+    return result
 
 
 def link_all(user):

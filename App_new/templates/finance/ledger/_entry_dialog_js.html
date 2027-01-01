@@ -1,0 +1,65 @@
+{# 其他收入、银行手续费共用的录入弹窗脚本。页面先定义 BASE_URL、ENTRY_NOUN、DATE_FIELD #}
+const entryDialog = document.getElementById('entryDialog');
+const entryRows = document.getElementById('entryRows');
+let editingId = null;
+
+function addRow(data) {
+    const tr = document.getElementById('rowTemplate').content.firstElementChild.cloneNode(true);
+    const last = entryRows.lastElementChild;
+    if (!data && last) {
+        // 连续录入同类收入时，带上一行的内容，只需改日期和金额
+        data = rowData(last);
+        data[DATE_FIELD] = data.amount = '';
+    }
+    for (const [name, value] of Object.entries(data || {})) {
+        const input = tr.querySelector(`[name="${name}"]`);
+        if (input) input.value = value;
+    }
+    entryRows.append(tr);
+}
+
+function removeRow(button) {
+    if (entryRows.children.length > 1) button.closest('tr').remove();
+}
+
+function rowData(tr) {
+    return Object.fromEntries([...tr.querySelectorAll('[name]')].map(i => [i.name, i.value]));
+}
+
+function openForm(row) {
+    editingId = row ? row.id : null;
+    document.getElementById('dialogTitle').textContent = (row ? '编辑' : '新增') + ENTRY_NOUN;
+    document.getElementById('addRowBtn').hidden = !!row;
+    entryRows.replaceChildren();
+    addRow(row);
+    entryRows.querySelector('.remove-row').hidden = !!row;
+    entryDialog.showModal();
+}
+
+async function send(url, body) {
+    try {
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token() }}' },
+            body: JSON.stringify(body)
+        });
+        const data = await response.json();
+        if (data.needs_confirm) {
+            if (confirm(data.message + '\n\n可能是重复录入，仍要保存吗？')) await send(url, { ...body, allow_duplicate: true });
+            return;
+        }
+        alert(data.message);
+        if (data.success) location.reload();
+    } catch (error) {
+        alert('操作失败，请刷新页面确认状态后再试');
+    }
+}
+
+document.getElementById('entryForm').addEventListener('submit', async event => {
+    event.preventDefault();
+    const button = document.getElementById('saveBtn');
+    button.disabled = true;
+    await send(editingId ? `${BASE_URL}/${editingId}/edit` : `${BASE_URL}/add`,
+               { rows: [...entryRows.children].map(rowData) });
+    button.disabled = false;
+});

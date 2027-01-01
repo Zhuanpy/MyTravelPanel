@@ -81,6 +81,18 @@ def confirm_paid(expense, user):
     _post(expense, user)
 
 
+def repost_paid(expense, user, reason, **fields):
+    """已付款的费用单改内容：冲销原分录，按新内容重记"""
+    if expense.status != 'paid' or get_payments(expense):
+        raise ValueError(f'费用单 {expense.expense_number} 分开付款，请到运营费用页面处理')
+    for entry in _active_entries(expense):
+        _reverse(entry, user, reason)
+    for key, value in fields.items():
+        setattr(expense, key, value)
+    expense.paid_date = expense.expense_date
+    _post(expense, user)
+
+
 def get_payments(expense):
     """仍有效的付款分录，一次付款一条"""
     return [e for e in _active_entries(expense) if (e.source_number or '').startswith(PAY_PREFIX)]

@@ -10,7 +10,7 @@ from App_new.business.projects.models.eo import ProjectEO
 from App_new.finance.models.bank_transaction_match import BankTransactionMatch
 from App_new.finance.models.chart_of_account import ChartOfAccount
 from App_new.finance.models.operating_expense import OperatingExpense
-from App_new.finance.services import bank_charge
+from App_new.finance.services import bank_auto_entry, bank_charge
 from App_new.business.projects.models.supplier_payment import SupplierPayment
 from App_new.business.projects.models.supplier_prepayment import SupplierPrepayment
 import os
@@ -387,7 +387,7 @@ def ocbc_bank():
 
     return render_template('finance/statement/UnifiedBank.html',
                          bank_name='OCBC',
-                         pending_charge_count=bank_charge.pending_query().count(),
+                         pending_auto_count=len(bank_auto_entry.pending()),
                          transactions=transactions,
                          pagination=pagination,
                          filters=filters,

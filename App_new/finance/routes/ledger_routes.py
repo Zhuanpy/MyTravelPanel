@@ -909,6 +909,9 @@ def _profit_loss_detail_link(item, start, end):
     if code == '4900':
         return url_for('ledger_routes.other_income_list',
                        start_date=start_date, end_date=end_date), '查看其他收入'
+    if code == '6600':
+        return url_for('ledger_routes.bank_charge_list',
+                       start_date=start_date, end_date=end_date), '查看银行手续费'
     if code == '7000':
         # 计提页只显示上个财年，看别的期间时进分类账才对得上
         from App_new.finance.services.commission_accrual import last_fiscal_year
@@ -2304,8 +2307,8 @@ def other_income_export():
         [['合计 Total', None, '', '不含已作废 Excl. cancelled', '', '', float(total), '', '']])
 
 
-def _other_income_action(action):
-    """执行新增/修改/作废并统一处理提交和报错；action 返回提示文字"""
+def _entry_action(action):
+    """其他收入、银行手续费共用：执行新增/修改/作废并统一处理提交和报错；action 返回提示文字"""
     from App_new.finance.services.other_income import DuplicateIncome
 
     try:
@@ -2320,7 +2323,7 @@ def _other_income_action(action):
         return jsonify({'success': False, 'message': str(e)}), 400
     except Exception as e:
         db.session.rollback()
-        logger.error(f'其他收入保存失败: {e}')
+        logger.error(f'其他收入/手续费保存失败: {e}')
         return jsonify({'success': False, 'message': f'保存失败: {e}'}), 500
 
 
@@ -2336,7 +2339,7 @@ def other_income_add():
     def action(user):
         created = service.create(data.get('rows') or [], user, data.get('allow_duplicate') is True)
         return f'已入账 {len(created)} 笔，共 {sum(i.amount for i in created):.2f}'
-    return _other_income_action(action)
+    return _entry_action(action)
 
 
 @ledger_blue.route('/other-income/link-bank', methods=['POST'])
@@ -2352,7 +2355,7 @@ def other_income_link_bank():
         if skipped:
             message += f'；{len(skipped)} 笔没有找到唯一对应的流水：{"、".join(skipped[:10])}'
         return message
-    return _other_income_action(action)
+    return _entry_action(action)
 
 
 @ledger_blue.route('/other-income/<int:income_id>/edit', methods=['POST'])
@@ -2368,7 +2371,7 @@ def other_income_edit(income_id):
         row = (data.get('rows') or [{}])[0]
         income = service.update(income_id, row, user, data.get('allow_duplicate') is True)
         return f'{income.income_number} 已更新'
-    return _other_income_action(action)
+    return _entry_action(action)
 
 
 @ledger_blue.route('/other-income/<int:income_id>/cancel', methods=['POST'])
@@ -2378,7 +2381,114 @@ def other_income_cancel(income_id):
     """作废其他收入并冲销分录"""
     from App_new.finance.services import other_income as service
 
-    return _other_income_action(lambda user: f'{service.cancel(income_id, user).income_number} 已作废')
+    return _entry_action(lambda user: f'{service.cancel(income_id, user).income_number} 已作废')
+
+
+# ==================== 银行手续费 ====================
+
+def _bank_charge_period():
+    """筛选日期，没填或填错用本财年到今天"""
+    def parse(name, default):
+        try:
+            return datetime.strptime(request.args.get(name, '').strip(), '%Y-%m-%d').date()
+        except ValueError:
+            return default
+    return parse('start_date', fiscal_year_start(date.today())), parse('end_date', date.today())
+
+
+@ledger_blue.route('/bank-charges')
+@login_required
+@staff_only
+def bank_charge_list():
+    """银行手续费：录入，并和银行流水、总账 6600 对比"""
+    from App_new.finance.services import bank_charge
+
+    start, end = _bank_charge_period()
+    data = bank_charge.compare(start, end)
+    return render_template(
+        'finance/ledger/bank_charges.html', start_date=start.isoformat(), end_date=end.isoformat(),
+        ledger_url=_account_ledger_url(data['account_id'], start, end),
+        pending_count=bank_charge.pending_query().count(),
+        open_from=bank_charge.current_fiscal_year_start(), today=date.today(), **data)
+
+
+@ledger_blue.route('/bank-charges/export')
+@login_required
+@staff_only
+def bank_charge_export():
+    """导出银行手续费对比，与页面筛选一致"""
+    from App_new.finance.services import bank_charge
+    from App_new.utils.excel_export import send_table_as_excel
+
+    data = bank_charge.compare(*_bank_charge_period())
+    rows = []
+    for r in data['rows']:
+        t, e = r['transaction'], r['expense']
+        active = e is not None and e.status in ('confirmed', 'paid')
+        rows.append([r['date'], e.description if e else ' '.join((t.description or '').split()),
+                     float(t.amount) if t else None, float(e.amount) if active else None,
+                     e.expense_number if e else '', e.status_display if e else 'Not recorded 未单独录入',
+                     e.journal_entry.entry_number if e and e.journal_entry else ''])
+    for entry, amount in data['other_entries']:
+        rows.append([entry.entry_date, entry.description or '', None, float(amount),
+                     entry.source_number or '', 'Journal 手工分录', entry.entry_number])
+    columns = [('日期 Date', 15, 'yyyy-mm-dd'), ('描述 Description', 48, None), ('银行流水 Bank (SGD)', 20, '#,##0.00'),
+               ('总账 Ledger (SGD)', 20, '#,##0.00'), ('单号 No.', 22, None), ('状态 Status', 26, None),
+               ('分录号 Entry', 20, None)]
+    return send_table_as_excel(
+        f'Bank_Charges_{datetime.now():%Y%m%d_%H%M%S}.xlsx', 'Bank Charges', columns, rows,
+        [['合计 Total', '', float(data['bank_total']), float(data['ledger_total']), '', '', '']])
+
+
+@ledger_blue.route('/bank-charges/add', methods=['POST'])
+@login_required
+@staff_only
+def bank_charge_add():
+    """录入手续费，可一次多笔"""
+    from App_new.finance.services import bank_charge
+
+    data = request.get_json(silent=True) or {}
+
+    def action(user):
+        created = bank_charge.create(data.get('rows') or [], user, data.get('allow_duplicate') is True)
+        return f'已入账 {len(created)} 笔，共 {sum(e.amount for e in created):.2f}'
+    return _entry_action(action)
+
+
+@ledger_blue.route('/bank-charges/from-bank', methods=['POST'])
+@login_required
+@staff_only
+def bank_charge_from_bank():
+    """把还没入账的手续费流水入账并关联，录过的只关联"""
+    from App_new.finance.services import bank_auto_entry, bank_charge
+
+    return _entry_action(
+        lambda user: bank_auto_entry.summary(bank_charge.record_all(user)) or '没有待入账的手续费流水')
+
+
+@ledger_blue.route('/bank-charges/<int:expense_id>/edit', methods=['POST'])
+@login_required
+@staff_only
+def bank_charge_edit(expense_id):
+    """修改手续费：冲销原分录后重记"""
+    from App_new.finance.services import bank_charge
+
+    data = request.get_json(silent=True) or {}
+
+    def action(user):
+        row = (data.get('rows') or [{}])[0]
+        return f"{bank_charge.update(expense_id, row, user, data.get('allow_duplicate') is True).expense_number} 已更新"
+    return _entry_action(action)
+
+
+@ledger_blue.route('/bank-charges/<int:expense_id>/cancel', methods=['POST'])
+@login_required
+@staff_only
+def bank_charge_cancel(expense_id):
+    """作废手续费并冲销分录"""
+    from App_new.finance.services import bank_charge
+
+    return _entry_action(lambda user: f'{bank_charge.cancel(expense_id, user).expense_number} 已作废')
 
 
 # ==================== 年底提成计提 ====================

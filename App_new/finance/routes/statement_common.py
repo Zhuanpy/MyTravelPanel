@@ -851,21 +851,21 @@ def upload_file(bank_name):
             
             db.session.commit()
 
-            # 流水已经保存，手续费入账失败不影响导入，可以在页面上再点一次
-            bank_charge_message = ''
+            # 流水已经保存，手续费、返现入账失败不影响导入，可以在页面上再点一次
+            bank_auto_message = ''
             if bank_name == 'OCBC':
-                from App_new.finance.services import bank_charge
+                from App_new.finance.services import bank_auto_entry
                 try:
-                    bank_charge_message = bank_charge.summary(bank_charge.record_all(current_user.email))
+                    bank_auto_message = bank_auto_entry.record_all(current_user.email)
                     db.session.commit()
                 except Exception as e:
                     db.session.rollback()
-                    logger.error(f'银行手续费自动入账失败: {e}')
-                    bank_charge_message = '自动入账失败，请在页面上点「手续费入账」重试'
+                    logger.error(f'银行款项自动入账失败: {e}')
+                    bank_auto_message = '自动入账失败，请在页面上点「手续费/返现入账」重试'
 
             return jsonify({
                 'success': True, 
-                'bank_charge_message': bank_charge_message,
+                'bank_auto_message': bank_auto_message,
                 'message': f'{bank_name}银行文件上传成功！',
                 'processed_count': total_processed_count,
                 'statement_numbers': statement_numbers,

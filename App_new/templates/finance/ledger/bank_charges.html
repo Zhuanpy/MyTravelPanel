@@ -1,0 +1,154 @@
+{% extends "staff_base.html" %}
+
+{% block title %}银行手续费 - MyTravelPanel{% endblock %}
+
+{% block page_title %}Bank Charges 银行手续费{% endblock %}
+
+{% block page_actions %}
+<div style="display: flex; gap: 8px;">
+    <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('ledger_routes.bank_charge_export', start_date=start_date, end_date=end_date) }}">
+        <i class="fas fa-file-excel"></i> 导出 Excel
+    </a>
+    {% if pending_count %}
+    <button type="button" class="btn btn-outline-success btn-sm" onclick="recordFromBank()" title="本财年还没入账的手续费流水，入账并关联">
+        <i class="fas fa-link"></i> 从银行流水入账 ({{ pending_count }})
+    </button>
+    {% endif %}
+    <button type="button" class="btn btn-success btn-sm" onclick="openForm()"><i class="fas fa-plus"></i> 新增手续费</button>
+</div>
+{% endblock %}
+
+{% block extra_css %}
+{% include "finance/ledger/_entry_page_css.html" %}
+<style>
+    .bc-totals { display: flex; flex-wrap: wrap; gap: 36px; }
+    .bc-totals span { display: block; color: #6c757d; }
+    .bc-totals b { font-size: 20px; font-variant-numeric: tabular-nums; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="oi-box">
+    <p class="mb-2">上传 OCBC 账单时，手续费会<b>自动入账并关联</b>，一般不用手工录入。保存后马上入账：借 6600 Bank Charges，贷 1002 银行。</p>
+    <p class="text-muted mb-3">外币兑换费（CCY CONVERSION FEE）已经按 EO 记成本，不要记在这里。{{ open_from }} 之前的财年只能查看对比，不能新增或改动。</p>
+    <form class="row g-2 align-items-end" method="GET">
+        <div class="col-auto">
+            <label class="form-label mb-1" for="startDate">扣款日期 从</label>
+            <input type="date" class="form-control form-control-sm" id="startDate" name="start_date" value="{{ start_date }}">
+        </div>
+        <div class="col-auto">
+            <label class="form-label mb-1" for="endDate">至</label>
+            <input type="date" class="form-control form-control-sm" id="endDate" name="end_date" value="{{ end_date }}">
+        </div>
+        <div class="col-auto"><button type="submit" class="btn btn-success btn-sm">筛选</button></div>
+        {% include "finance/ledger/_period_presets.html" %}
+    </form>
+</div>
+
+<div class="oi-box bc-totals">
+    <div><span>银行流水扣的手续费</span><b>{{ "{:,.2f}".format(bank_total) }}</b></div>
+    <div><span>总账 6600</span><b><a href="{{ ledger_url }}" title="查看分类账">{{ "{:,.2f}".format(ledger_total) }}</a></b></div>
+    <div><span>差额</span><b class="{{ 'text-danger' if difference else 'text-success' }}">{{ "{:,.2f}".format(difference) }}</b>
+        {% if not difference %}<span class="text-success">对得上</span>
+        {% elif difference > 0 %}<span class="text-danger">有手续费还没入账</span>
+        {% else %}<span class="text-danger">总账比流水多，可能重复录入或账单没导入</span>{% endif %}</div>
+</div>
+
+<div class="oi-box">
+    <table class="oi-table">
+        <thead><tr><th>日期</th><th>描述</th><th>银行流水</th><th class="num">流水金额</th><th>费用单</th><th class="num">入账金额</th><th>分录</th><th>状态</th><th></th></tr></thead>
+        <tbody>
+            {% for r in rows %}
+            {% set t, e = r.transaction, r.expense %}
+            <tr class="{{ 'off' if e and e.status == 'cancelled' }}">
+                <td style="white-space: nowrap;">{{ r.date }}</td>
+                <td>{{ e.description if e else t.description }}</td>
+                <td style="white-space: nowrap;">{% if t %}<a href="{{ url_for('uob_routes.uob_bank' if t.statement.bank_name == 'UOB' else 'ocbc_routes.ocbc_bank', start_date=t.transaction_date, end_date=t.transaction_date, amount_min=t.amount, amount_max=t.amount) }}" target="_blank"><i class="fas fa-link"></i> {{ t.statement.bank_name }} {{ t.transaction_date }}</a>{% else %}-{% endif %}</td>
+                <td class="num">{{ "{:,.2f}".format(t.amount) if t else '-' }}</td>
+                <td style="white-space: nowrap;">{% if e %}<a href="{{ url_for('ledger_routes.operating_expense_detail', expense_id=e.id) }}">{{ e.expense_number }}</a>{% else %}-{% endif %}</td>
+                <td class="num">{{ "{:,.2f}".format(e.amount) if e else '-' }}</td>
+                <td>{% if e and e.journal_entry %}<a href="{{ url_for('ledger_routes.journal_entry_detail', entry_id=e.journal_entry_id) }}">{{ e.journal_entry.entry_number }}</a>{% else %}-{% endif %}</td>
+                <td style="white-space: nowrap;">
+                    {% if not e %}
+                        {% if r.date < open_from %}<span class="text-muted">未单独录入</span>{% else %}<span class="badge bg-warning text-dark">未入账</span>{% endif %}
+                    {% elif e.status == 'cancelled' %}已作废
+                    {% elif e.status != 'paid' %}<span class="text-muted">{{ e.status_display }}</span>
+                    {% elif t %}<span class="badge bg-success">已对上</span>
+                    {% else %}<span class="text-muted">未关联流水</span>{% endif %}
+                </td>
+                <td style="white-space: nowrap;">
+                    {% if e and e.status == 'paid' and e.expense_date >= open_from %}
+                    <button type="button" class="btn btn-sm btn-outline-secondary py-0" title="编辑"
+                            data-row="{{ {'id': e.id, 'expense_date': e.expense_date|string, 'description': e.description, 'amount': e.amount|string}|tojson|forceescape }}"
+                            onclick="openForm(JSON.parse(this.dataset.row))"><i class="fas fa-edit"></i></button>
+                    <button type="button" class="btn btn-sm btn-outline-danger py-0" title="作废"
+                            onclick="cancelCharge({{ e.id }}, '{{ e.expense_number }}')"><i class="fas fa-ban"></i></button>
+                    {% endif %}
+                </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="9" class="text-center text-muted py-4">这段时间没有手续费</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+{% if other_entries %}
+<div class="oi-box">
+    <p class="mb-2"><b>其他 6600 分录</b> <span class="text-muted">手工记的汇总或更正，没有逐笔对应流水，已算进上面的总账金额</span></p>
+    <table class="oi-table">
+        <thead><tr><th>分录</th><th>日期</th><th>来源编号</th><th>描述</th><th class="num">金额</th></tr></thead>
+        <tbody>
+            {% for entry, amount in other_entries %}
+            <tr>
+                <td><a href="{{ url_for('ledger_routes.journal_entry_detail', entry_id=entry.id) }}">{{ entry.entry_number }}</a></td>
+                <td>{{ entry.entry_date }}</td><td>{{ entry.source_number or '-' }}</td><td>{{ entry.description or '' }}</td>
+                <td class="num">{{ "{:,.2f}".format(amount) }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endif %}
+
+<dialog class="oi-dialog" id="entryDialog" style="width: min(760px, 95vw);">
+    <form id="entryForm">
+        <h3 id="dialogTitle"></h3>
+        <table style="width: 100%;">
+            <thead><tr><th style="width: 150px;">扣款日期 *</th><th>描述 *</th><th style="width: 130px;">金额 SGD *</th><th style="width: 36px;"></th></tr></thead>
+            <tbody id="entryRows"></tbody>
+        </table>
+        <template id="rowTemplate">
+            <tr>
+                <td><input type="date" name="expense_date" min="{{ open_from }}" max="{{ today }}" required></td>
+                <td><input type="text" name="description" maxlength="200" placeholder="如 OCBC Bank Charges Sep 2026" required></td>
+                <td><input type="number" name="amount" step="0.01" min="0.01" required></td>
+                <td><button type="button" class="btn btn-sm btn-link text-danger p-0 remove-row" title="删除这一行" onclick="removeRow(this)"><i class="fas fa-times"></i></button></td>
+            </tr>
+        </template>
+        <div style="display: flex; gap: 8px; margin-top: 12px;">
+            <button type="button" class="btn btn-outline-success btn-sm" id="addRowBtn" onclick="addRow()"><i class="fas fa-plus"></i> 加一行</button>
+            <span style="flex: 1;"></span>
+            <button type="button" class="btn btn-outline-secondary btn-sm" onclick="entryDialog.close()">取消</button>
+            <button type="submit" class="btn btn-success btn-sm" id="saveBtn">保存并入账</button>
+        </div>
+    </form>
+</dialog>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const BASE_URL = '{{ url_for("ledger_routes.bank_charge_list") }}';
+const ENTRY_NOUN = '手续费';
+const DATE_FIELD = 'expense_date';
+{% include "finance/ledger/_entry_dialog_js.html" %}
+
+function recordFromBank() {
+    if (confirm('把本财年还没入账的手续费流水入账并关联？录过的只关联，不会重复入账。')) send(`${BASE_URL}/from-bank`, {});
+}
+
+function cancelCharge(id, number) {
+    if (confirm(`作废 ${number}？会冲销对应的分录。`)) send(`${BASE_URL}/${id}/cancel`, {});
+}
+</script>
+{% endblock %}

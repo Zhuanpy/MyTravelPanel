@@ -1014,27 +1014,27 @@ def link_other_income():
         return jsonify({'success': False, 'message': f'关联失败: {e}'}), 500
 
 
-@reconciliation_bp.route('/api/bank-charges', methods=['GET', 'POST'])
+@reconciliation_bp.route('/api/bank-auto-entries', methods=['GET', 'POST'])
 @login_required
 @staff_only
-def record_bank_charges():
-    """OCBC 银行手续费：GET 列出待入账的，POST 全部入账并关联"""
-    from App_new.finance.services import bank_charge
+def record_bank_auto_entries():
+    """OCBC 手续费、返现和利息：GET 列出待入账的，POST 全部入账并关联"""
+    from App_new.finance.services import bank_auto_entry
 
     try:
         if request.method == 'GET':
             return jsonify({'success': True, 'items': [
-                {'date': t.transaction_date.isoformat(), 'amount': f'{t.amount:,.2f}'}
-                for t in bank_charge.pending_query()]})
-        result = bank_charge.record_all(current_user.email)
+                {'type': kind, 'date': t.transaction_date.isoformat(), 'amount': f'{t.amount:,.2f}'}
+                for kind, t in bank_auto_entry.pending()]})
+        message = bank_auto_entry.record_all(current_user.email)
         db.session.commit()
-        return jsonify({'success': True, 'message': bank_charge.summary(result) or '没有待入账的手续费'})
+        return jsonify({'success': True, 'message': message or '没有待入账的流水'})
     except ValueError as e:
         db.session.rollback()
         return jsonify({'success': False, 'message': str(e)})
     except Exception as e:
         db.session.rollback()
-        logger.error(f'银行手续费入账失败: {e}')
+        logger.error(f'银行款项入账失败: {e}')
         return jsonify({'success': False, 'message': f'入账失败: {e}'}), 500
 
 
