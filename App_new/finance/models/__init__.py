@@ -17,6 +17,9 @@ from .operating_expense import OperatingExpense
 # 结算单模型
 from .settlement_batch import SettlementBatch
 
+# 其他收入
+from .other_income import OtherIncome
+
 # 年底提成计提
 from .commission_accrual import CommissionAccrual, CommissionAccrualLine
 
@@ -36,6 +39,8 @@ __all__ = [
     'OperatingExpense',
     # 结算单
     'SettlementBatch',
+    # 其他收入
+    'OtherIncome',
     # 年底提成计提
     'CommissionAccrual',
     'CommissionAccrualLine',

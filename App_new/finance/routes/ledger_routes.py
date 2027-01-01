@@ -2121,6 +2121,119 @@ def operating_expense_cancel(expense_id):
         return jsonify({'success': False, 'message': str(e)})
 
 
+# ==================== 其他收入 ====================
+
+def _query_other_incomes():
+    """列表页与导出共用：按日期筛选"""
+    from App_new.finance.models.other_income import OtherIncome
+
+    start_date = request.args.get('start_date', '').strip()
+    end_date = request.args.get('end_date', '').strip()
+    query = OtherIncome.query
+    if start_date:
+        query = query.filter(OtherIncome.income_date >= datetime.strptime(start_date, '%Y-%m-%d').date())
+    if end_date:
+        query = query.filter(OtherIncome.income_date <= datetime.strptime(end_date, '%Y-%m-%d').date())
+    return query.order_by(OtherIncome.income_date.desc(), OtherIncome.id.desc()).all(), start_date, end_date
+
+
+@ledger_blue.route('/other-income')
+@login_required
+@staff_only
+def other_income_list():
+    """其他收入：银行返现、利息、佣金等和订单无关的收入"""
+    from App_new.finance.services import other_income as service
+
+    incomes, start_date, end_date = _query_other_incomes()
+    return render_template(
+        'finance/ledger/other_income.html', incomes=incomes, start_date=start_date, end_date=end_date,
+        total=sum((i.amount for i in incomes if i.status == 'posted'), Decimal('0')),
+        income_accounts=service.account_options(service.INCOME_ACCOUNTS),
+        bank_accounts=service.account_options(service.BANK_ACCOUNTS),
+        open_from=service.current_fiscal_year_start(), today=date.today())
+
+
+@ledger_blue.route('/other-income/export')
+@login_required
+@staff_only
+def other_income_export():
+    """导出其他收入，与列表页筛选一致"""
+    from App_new.utils.excel_export import send_table_as_excel
+
+    incomes = _query_other_incomes()[0]
+    rows = [[i.income_number, i.income_date, f'{i.income_account.code} {i.income_account.name}', i.description,
+             i.payer_name or '', f'{i.bank_account.code} {i.bank_account.name}', float(i.amount), i.status_display,
+             i.journal_entry.entry_number if i.journal_entry else ''] for i in incomes]
+    total = sum((i.amount for i in incomes if i.status == 'posted'), Decimal('0'))
+    columns = [('编号 No.', 20, None), ('到账日期 Date', 15, 'yyyy-mm-dd'), ('收入科目 Account', 26, None),
+               ('描述 Description', 42, None), ('付款方 Payer', 24, None), ('到账账户 Bank', 22, None),
+               ('金额 Amount (SGD)', 18, '#,##0.00'), ('状态 Status', 18, None), ('分录号 Entry', 20, None)]
+    return send_table_as_excel(
+        f'Other_Income_{datetime.now():%Y%m%d_%H%M%S}.xlsx', 'Other Income', columns, rows,
+        [['合计 Total', None, '', '不含已作废 Excl. cancelled', '', '', float(total), '', '']])
+
+
+def _other_income_action(action):
+    """执行新增/修改/作废并统一处理提交和报错；action 返回提示文字"""
+    from App_new.finance.services.other_income import DuplicateIncome
+
+    try:
+        message = action(current_user.email if current_user else 'system')
+        db.session.commit()
+        return jsonify({'success': True, 'message': message})
+    except DuplicateIncome as e:
+        db.session.rollback()
+        return jsonify({'success': False, 'needs_confirm': True, 'message': str(e)})
+    except ValueError as e:
+        db.session.rollback()
+        return jsonify({'success': False, 'message': str(e)}), 400
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f'其他收入保存失败: {e}')
+        return jsonify({'success': False, 'message': f'保存失败: {e}'}), 500
+
+
+@ledger_blue.route('/other-income/add', methods=['POST'])
+@login_required
+@staff_only
+def other_income_add():
+    """新增其他收入，可一次多笔"""
+    from App_new.finance.services import other_income as service
+
+    data = request.get_json(silent=True) or {}
+
+    def action(user):
+        created = service.create(data.get('rows') or [], user, data.get('allow_duplicate') is True)
+        return f'已入账 {len(created)} 笔，共 {sum(i.amount for i in created):.2f}'
+    return _other_income_action(action)
+
+
+@ledger_blue.route('/other-income/<int:income_id>/edit', methods=['POST'])
+@login_required
+@staff_only
+def other_income_edit(income_id):
+    """修改其他收入：冲销原分录后重记"""
+    from App_new.finance.services import other_income as service
+
+    data = request.get_json(silent=True) or {}
+
+    def action(user):
+        row = (data.get('rows') or [{}])[0]
+        income = service.update(income_id, row, user, data.get('allow_duplicate') is True)
+        return f'{income.income_number} 已更新'
+    return _other_income_action(action)
+
+
+@ledger_blue.route('/other-income/<int:income_id>/cancel', methods=['POST'])
+@login_required
+@staff_only
+def other_income_cancel(income_id):
+    """作废其他收入并冲销分录"""
+    from App_new.finance.services import other_income as service
+
+    return _other_income_action(lambda user: f'{service.cancel(income_id, user).income_number} 已作废')
+
+
 # ==================== 年底提成计提 ====================
 
 @ledger_blue.route('/commission-accrual')
