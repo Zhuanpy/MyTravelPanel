@@ -567,6 +567,37 @@ def _build_staff_name_map(staff_list):
     return name_map
 
 
+def _missing_staff_roles(project):
+    """项目没填的员工角色：operator 操作员 / salesperson 业务员（按 ID 算，只有姓名也分不到提成）"""
+    return [role for role in ('operator', 'salesperson')
+            if not any(x.strip().isdigit() for x in (getattr(project, f'{role}_ids') or '').split(','))]
+
+
+def _missing_staff_warning(projects):
+    """有提成但没填员工的项目提示；都填了返回 None"""
+    from App_new.finance.utils.profit_distribution import estimate_profit_distributions
+
+    missing = {p.id: roles for p in projects if (roles := _missing_staff_roles(p))}
+    estimates = estimate_profit_distributions(missing)
+    items, total = [], 0
+    for p in projects:
+        est = estimates.get(p.id)
+        if not est:
+            continue
+        parts = [(name, est[key]) for role, name, key in (
+            ('operator', '操作员', 'operator'), ('salesperson', '业务员', 'sales')
+        ) if role in missing[p.id] and est[key]]
+        if parts:
+            amount = sum(v for _, v in parts)
+            total += amount
+            items.append(f"{p.hid}：没填{'、'.join(n for n, _ in parts)}，提成 {amount:.2f}")
+    if not items:
+        return None
+    lines = items[:15] + ([f'……还有 {len(items) - 15} 个'] if len(items) > 15 else [])
+    return (f'有 {len(items)} 个项目没填员工，共 {total:.2f} 提成不会分给任何人：\n\n'
+            + '\n'.join(lines))
+
+
 def _resolve_project_staff_display(projects, staff_name_map):
     """根据 operator_ids/salesperson_ids 解析每个项目的操作员/业务员显示名称"""
     result = {}
@@ -576,6 +607,7 @@ def _resolve_project_staff_display(projects, staff_name_map):
         result[p.id] = {
             'operator_names': ', '.join(staff_name_map.get(uid, f'ID:{uid}') for uid in op_ids) if op_ids else (p.operator_names or '-'),
             'salesperson_names': ', '.join(staff_name_map.get(uid, f'ID:{uid}') for uid in sp_ids) if sp_ids else (p.salesperson_names or '-'),
+            'missing': _missing_staff_roles(p),
         }
     return result
 
@@ -1626,6 +1658,12 @@ def batch_settle_performance():
                 'message': f'以下项目不满足结算条件：{", ".join(cannot_settle)}'
             }), 400
 
+        # 没填员工的提成会没人领，先让用户确认
+        if data.get('allow_missing_staff') is not True:
+            warning = _missing_staff_warning(unsettled)
+            if warning:
+                return jsonify({'success': False, 'needs_confirm': True, 'message': warning})
+
         # 创建结算单
         batch = SettlementBatch()
         batch.batch_number = SettlementBatch.generate_batch_number()
@@ -1743,6 +1781,12 @@ def batch_settle_all_filtered():
                 'success': False,
                 'message': f'没有满足结算条件的项目（{len(cannot_settle_hids)} 个不满足条件）'
             }), 400
+
+        # 没填员工的提成会没人领，先让用户确认
+        if data.get('allow_missing_staff') is not True:
+            warning = _missing_staff_warning(settleable_ids)
+            if warning:
+                return jsonify({'success': False, 'needs_confirm': True, 'message': warning})
 
         # 创建结算单
         batch = SettlementBatch()

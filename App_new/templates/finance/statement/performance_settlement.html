@@ -120,6 +120,7 @@
         color: #495057;
     }
 
+    .staff-missing { color: #c0392b; font-weight: 600; white-space: nowrap; }
     .filter-help summary { cursor: pointer; color: #2E7D32; font-weight: 500; }
     .filter-help p { margin: 8px 0; }
     .filter-help ul { margin: 8px 0; padding-left: 20px; }
@@ -644,8 +645,22 @@
                     {{ "%.2f"|format(fd.get('total_balance', 0)) }}
                 </td>
                 {% set psd = project_staff_display.get(project.id, {}) %}
-                <td>{{ psd.get('operator_names', project.operator_names or '-') }}</td>
-                <td>{{ psd.get('salesperson_names', project.salesperson_names or '-') }}</td>
+                <td>
+                    {% if not project.is_settled and 'operator' in psd.get('missing', []) and est.get('operator') %}
+                    <a class="staff-missing" href="{{ url_for('business_projects.project_header.edit_header', header_id=project.id) }}" target="_blank"
+                       title="没填操作员，结算后这份提成不会分给任何人。点击去补填">⚠ 未填</a>
+                    {% else %}
+                    {{ psd.get('operator_names', project.operator_names or '-') }}
+                    {% endif %}
+                </td>
+                <td>
+                    {% if not project.is_settled and 'salesperson' in psd.get('missing', []) and est.get('sales') %}
+                    <a class="staff-missing" href="{{ url_for('business_projects.project_header.edit_header', header_id=project.id) }}" target="_blank"
+                       title="没填业务员，结算后这份提成不会分给任何人。点击去补填">⚠ 未填</a>
+                    {% else %}
+                    {{ psd.get('salesperson_names', project.salesperson_names or '-') }}
+                    {% endif %}
+                </td>
                 <td>
                     {% if fd.get('can_settle') %}
                         <span class="badge badge-success">是</span>
@@ -852,6 +867,34 @@
         return getStoredIds();
     }
 
+    // 提交结算；有项目没填员工时，后端先返回提醒，确认后再带标记重发
+    function submitSettle(url, body) {
+        fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify(body)
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                clearSelection();
+                alert(data.message);
+                location.reload();
+            } else if (data.needs_confirm) {
+                if (confirm(data.message + '\n\n建议点「取消」，先补填员工再结算。\n仍要继续结算吗？')) {
+                    submitSettle(url, { ...body, allow_missing_staff: true });
+                }
+            } else {
+                alert('操作失败: ' + data.message);
+            }
+        })
+        .catch(error => {
+            console.error('Error:', error);
+            alert('操作失败，请稍后再试');
+        });
+    }
+
     function batchSettleSelected() {
         const selectedIds = getSelectedIds();
         if (selectedIds.length === 0) {
@@ -863,26 +906,7 @@
             return;
         }
 
-        fetch('/statement/batch_settle_performance', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'same-origin',
-            body: JSON.stringify({ header_ids: selectedIds })
-        })
-        .then(response => response.json())
-        .then(data => {
-            if (data.success) {
-                clearSelection();
-                alert(data.message);
-                location.reload();
-            } else {
-                alert('操作失败: ' + data.message);
-            }
-        })
-        .catch(error => {
-            console.error('Error:', error);
-            alert('操作失败，请稍后再试');
-        });
+        submitSettle('/statement/batch_settle_performance', { header_ids: selectedIds });
     }
 
     function batchSettleAll() {
@@ -898,26 +922,7 @@
             return;
         }
 
-        fetch('/statement/batch_settle_performance', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'same-origin',
-            body: JSON.stringify({ header_ids: allIds })
-        })
-        .then(response => response.json())
-        .then(data => {
-            if (data.success) {
-                clearSelection();
-                alert(data.message);
-                location.reload();
-            } else {
-                alert('操作失败: ' + data.message);
-            }
-        })
-        .catch(error => {
-            console.error('Error:', error);
-            alert('操作失败，请稍后再试');
-        });
+        submitSettle('/statement/batch_settle_performance', { header_ids: allIds });
     }
 
     function batchSettleAllFiltered() {
@@ -946,26 +951,7 @@
             filter_balance: '{{ filter_balance|default("") }}'
         };
 
-        fetch('/statement/batch_settle_all_filtered', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'same-origin',
-            body: JSON.stringify({ filters: filters })
-        })
-        .then(response => response.json())
-        .then(data => {
-            if (data.success) {
-                clearSelection();
-                alert(data.message);
-                location.reload();
-            } else {
-                alert('操作失败: ' + data.message);
-            }
-        })
-        .catch(error => {
-            console.error('Error:', error);
-            alert('操作失败，请稍后再试');
-        });
+        submitSettle('/statement/batch_settle_all_filtered', { filters: filters });
     }
 
     // 切换结算状态标签页，保留其它筛选条件；
