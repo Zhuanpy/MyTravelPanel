@@ -282,3 +282,51 @@ def apply_profit_distribution(project):
     project.sales_profit = sales
     project.company_profit = company
     return profit, operator, sales, company
+
+
+def estimate_profit_distributions(header_ids):
+    """批量估算未结算项目的订单类型和利润分配，只用于展示，不写库
+
+    按当前 REF 金额实时算，规则与 apply_profit_distribution 完全一致，
+    所以估算值就是「现在结算会得到的结果」。没有 REF 的项目不返回。
+
+    返回: {header_id: {'order_type', 'operator', 'sales', 'company'}}
+    """
+    from App_new.business.projects.models.project import ProjectHeader
+    from App_new.business.projects.models.ref import ProjectRef
+    from App_new.exts import db
+
+    header_ids = list(header_ids)
+    if not header_ids:
+        return {}
+
+    main_map = {
+        row.id: row.related_header_id
+        for row in db.session.query(ProjectHeader.id, ProjectHeader.related_header_id).filter(
+            ProjectHeader.id.in_(header_ids), ProjectHeader.related_header_id.isnot(None))
+        if row.related_header_id != row.id
+    }
+
+    profits = {
+        row[0]: Decimal(str(row[1] or 0)) - Decimal(str(row[2] or 0))
+        for row in db.session.query(
+            ProjectRef.header_id,
+            db.func.coalesce(db.func.sum(ProjectRef.selling_price), 0),
+            db.func.coalesce(db.func.sum(ProjectRef.cost_price), 0)
+        ).filter(
+            ProjectRef.header_id.in_(set(header_ids) | set(main_map.values()))
+        ).group_by(ProjectRef.header_id)
+    }
+
+    result = {}
+    for hid in header_ids:
+        if hid not in profits:
+            continue
+        # 退款/调整单沿用主单档位（同 get_ratio_basis）
+        basis = profits.get(main_map[hid], Decimal('0')) if hid in main_map else None
+        operator, sales, company = calculate_profit_distribution(profits[hid], basis)
+        result[hid] = {
+            'order_type': get_order_type(profits[hid], basis),
+            'operator': operator, 'sales': sales, 'company': company,
+        }
+    return result

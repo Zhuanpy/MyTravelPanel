@@ -32,8 +32,6 @@ POST_REDIRECTS = {
     '/statement/athina_processing_month': 'statement_routes.process_month_invoice',
     '/statement/athina_batch_settle_performance': 'statement_routes.batch_settle_performance',
     '/statement/athina_batch_settle_all_filtered': 'statement_routes.batch_settle_all_filtered',
-    '/statement/athina_calculate_profit_distribution': 'statement_routes.calculate_profit_distribution',
-    '/statement/athina_calculate_all_unsettled_profit_distribution': 'statement_routes.calculate_all_unsettled_profit_distribution',
     '/statement/athina_to_project/import_reservation_csv': 'statement_routes.import_reservation_csv',
     '/statement/athina_to_project/import_eo_csv': 'statement_routes.import_eo_csv',
     '/statement/athina_to_project/import_invoice_csv': 'statement_routes.import_invoice_csv',

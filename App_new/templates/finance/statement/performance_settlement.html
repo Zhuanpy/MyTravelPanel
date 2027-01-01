@@ -17,6 +17,36 @@
         box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
     }
 
+    /* 未结算项目的利润分配是估算值，用斜体与已结算的区分 */
+    .data-table td.estimated { font-style: italic; opacity: .75; }
+
+    .status-tabs {
+        display: flex;
+        gap: 4px;
+        margin-bottom: 16px;
+        border-bottom: 2px solid #e9ecef;
+    }
+
+    .status-tab {
+        background: none;
+        border: none;
+        border-bottom: 3px solid transparent;
+        margin-bottom: -2px;
+        padding: 10px 22px;
+        font-size: 15px;
+        font-weight: 500;
+        color: #6c757d;
+        cursor: pointer;
+    }
+
+    .status-tab:hover { color: #2E7D32; }
+
+    .status-tab.active {
+        color: #2E7D32;
+        border-bottom-color: #2E7D32;
+        font-weight: 600;
+    }
+
     .filter-panel {
         background-color: #f8f9fa;
         padding: 20px;
@@ -317,12 +347,30 @@
 
 {% block content %}
 <div class="data-container">
+    <!-- 结算状态标签页：三种状态互不重叠，由「是否已结算 + 是否可结算」组合得出 -->
+    {% set status_tabs = [
+        ('', '', '全部', '不限结算状态'),
+        ('true', '', '已结算', '已经结算的项目'),
+        ('false', 'true', '可结算', '还没结算，条件已满足，可以结算'),
+        ('false', 'false', '未结算', '还没结算，条件也未满足（未开票、EO未付款或未收齐款）')
+    ] %}
+    <div class="status-tabs">
+        {% for settled, can, label, tip in status_tabs %}
+        <button type="button" title="{{ tip }}"
+                class="status-tab {{ 'active' if (filter_is_count_performance or '') == settled and (filter_can_settle or '') == can }}"
+                onclick="switchStatusTab('{{ settled }}', '{{ can }}')">{{ label }}</button>
+        {% endfor %}
+    </div>
+
     <!-- 筛选面板 -->
     <div class="filter-panel">
         <div class="filter-panel-title">
             <i class="fas fa-filter"></i> 筛选条件
         </div>
         <form method="GET" class="filter-form" id="filterForm">
+            {# 结算状态由上方标签页控制，随表单一起提交 #}
+            <input type="hidden" name="filter_is_count_performance" value="{{ filter_is_count_performance or '' }}">
+            <input type="hidden" name="filter_can_settle" value="{{ filter_can_settle or '' }}">
             <div class="filter-group">
                 <label class="filter-label">操作员</label>
                 <select name="filter_consultant" class="filter-select">
@@ -354,6 +402,16 @@
             </div>
 
             <div class="filter-group">
+                <label class="filter-label" title="只要有一张有效发票在范围内就列出；订单类型和利润仍按整个项目算">发票日期（从）</label>
+                <input type="date" name="filter_invoice_from" class="filter-input" value="{{ filter_invoice_from or '' }}">
+            </div>
+
+            <div class="filter-group">
+                <label class="filter-label" title="只要有一张有效发票在范围内就列出；订单类型和利润仍按整个项目算">发票日期（到）</label>
+                <input type="date" name="filter_invoice_to" class="filter-input" value="{{ filter_invoice_to or '' }}">
+            </div>
+
+            <div class="filter-group">
                 <label class="filter-label" title="最后一项结算条件（开票/EO付款/收款）达成的日期">可结算日（从）</label>
                 <input type="date" name="filter_settleable_from" class="filter-input" value="{{ filter_settleable_from or '' }}">
             </div>
@@ -361,24 +419,6 @@
             <div class="filter-group">
                 <label class="filter-label" title="最后一项结算条件（开票/EO付款/收款）达成的日期">可结算日（到）</label>
                 <input type="date" name="filter_settleable_to" class="filter-input" value="{{ filter_settleable_to or '' }}">
-            </div>
-
-            <div class="filter-group">
-                <label class="filter-label">可结算</label>
-                <select name="filter_can_settle" class="filter-select">
-                    <option value="">全部</option>
-                    <option value="true" {{ 'selected' if filter_can_settle == 'true' }}>是</option>
-                    <option value="false" {{ 'selected' if filter_can_settle == 'false' }}>否</option>
-                </select>
-            </div>
-
-            <div class="filter-group">
-                <label class="filter-label">结算</label>
-                <select name="filter_is_count_performance" class="filter-select">
-                    <option value="">全部</option>
-                    <option value="true" {{ 'selected' if filter_is_count_performance == 'true' }}>已结算</option>
-                    <option value="false" {{ 'selected' if filter_is_count_performance == 'false' }}>未结算</option>
-                </select>
             </div>
 
             <div class="filter-group">
@@ -404,25 +444,17 @@
         </form>
     </div>
 
+    {# 已结算的不用再结、未结算的条件没满足，这两个标签页不显示勾选框和结算按钮 #}
+    {% set show_settle = filter_is_count_performance != 'true' and filter_can_settle != 'false' %}
+
     <!-- 操作按钮 -->
     <div class="action-buttons">
+        {% if show_settle %}
         {# 选择状态：勾选后才出现，和后面的动作区分开 #}
         <div class="action-group" id="selectionGroup" style="display: none;">
             <span id="selectedCount" style="padding: 5px 10px; background: #e8f0fe; color: #1a56c4; border-radius: 5px; font-weight: 600; font-size: 13px;"></span>
             <button class="action-btn ghost" onclick="clearSelection()">
                 <i class="fas fa-times"></i> 清除
-            </button>
-        </div>
-
-        {# 利润分配：可重复执行、无破坏性 #}
-        <div class="action-group">
-            <span class="action-group-label">利润分配</span>
-            <button class="action-btn" onclick="calculateProfitDistribution()">
-                <i class="fas fa-calculator"></i> 选中
-            </button>
-            <button class="action-btn ghost" onclick="calculateAllUnsettledProfitDistribution()"
-                    title="对全部未结算且可结算的项目重算利润分配">
-                <i class="fas fa-calculator"></i> 全部未结算
             </button>
         </div>
 
@@ -437,6 +469,8 @@
                 <i class="fas fa-check-circle"></i> 全部筛选结果
             </button>
         </div>
+
+        {% endif %}
 
         {# 查看/导出：中性，不改数据 #}
         <div class="action-group push-right">
@@ -455,12 +489,15 @@
     <table class="data-table">
         <thead>
             <tr>
+                {% if show_settle %}
                 <th style="width: 50px;">
                     <input type="checkbox" id="selectAll" onchange="toggleSelectAll()">
                 </th>
+                {% endif %}
                 <th>HID</th>
                 <th style="width: 100px; max-width: 100px;">公司</th>
                 <th title="项目创建日期">创建日</th>
+                <th title="有效发票的日期，多张时显示最早到最晚">发票日</th>
                 <th title="最后一项结算条件达成的日期（推导值，不落库）">可结算日</th>
                 <th>订单类型</th>
                 <th>金额</th>
@@ -481,11 +518,13 @@
             {% for project in projects %}
             {% set fd = finance_data.get(project.id, {}) %}
             <tr>
+                {% if show_settle %}
                 <td>
                     {% if not project.is_settled %}
                     <input type="checkbox" class="record-checkbox" value="{{ project.id }}">
                     {% endif %}
                 </td>
+                {% endif %}
                 <td>
                     <a href="/projects/detail/{{ project.id }}" target="_blank" class="detail-link">
                         {{ project.hid }}
@@ -493,6 +532,18 @@
                 </td>
                 <td class="corporate-name-cell" title="{{ project.company.company_name if project.company else '-' }}">{{ project.company.company_name if project.company else '-' }}</td>
                 <td>{{ project.created_at.strftime('%Y-%m-%d') if project.created_at else '-' }}</td>
+                {% set period = invoice_periods.get(project.id, {}) %}
+                <td style="white-space: nowrap;">
+                    {% if period.get('first') %}
+                        {{ period.first.strftime('%Y-%m-%d') }}
+                        {% if period.last != period.first %}<br>~ {{ period.last.strftime('%Y-%m-%d') }}{% endif %}
+                    {% else %}
+                        -
+                    {% endif %}
+                    {% if period.get('mark') %}
+                        <br><span class="badge" style="background-color: #e67e22; color: white; cursor: help;" title="{{ period.tip }}">{{ period.mark }}</span>
+                    {% endif %}
+                </td>
                 {# 可结算日：推导值。条件未全部满足时它只是「最后活动日」，用灰色区分 #}
                 <td style="white-space: nowrap;">
                     {% set sdate = fd.get('settleable_date') %}
@@ -509,8 +560,11 @@
                     {% endif %}
                 </td>
                 <td>
-                    {% if project.order_type %}
-                        <span class="badge" style="background-color: #6c757d; color: white;">{{ project.order_type }}</span>
+                    {# 已结算显示结算时的数；未结算显示实时估算 #}
+                    {% set est = none if project.is_settled else estimates.get(project.id, {}) %}
+                    {% set order_type = project.order_type if project.is_settled else est.get('order_type') %}
+                    {% if order_type %}
+                        <span class="badge" style="background-color: #6c757d; color: white;">{{ order_type }}</span>
                     {% else %}
                         <span class="badge badge-secondary">-</span>
                     {% endif %}
@@ -550,24 +604,27 @@
                         <span class="badge badge-secondary">否</span>
                     {% endif %}
                 </td>
-                <td class="amount {{ 'positive' if project.operator_profit and project.operator_profit > 0 else '' }}">
-                    {{ "%.2f"|format(project.operator_profit) if project.operator_profit else '0.00' }}
+                {% set amt = (project.operator_profit if project.is_settled else (estimates.get(project.id) or {}).get('operator')) or 0 %}
+                <td class="amount {{ 'positive' if amt > 0 }} {{ 'estimated' if not project.is_settled }}"{% if not project.is_settled %} title="估算值：按当前金额计算，结算时以最终金额为准"{% endif %}>
+                    {{ "%.2f"|format(amt) }}
                 </td>
-                <td class="amount {{ 'positive' if project.sales_profit and project.sales_profit > 0 else '' }}">
-                    {{ "%.2f"|format(project.sales_profit) if project.sales_profit else '0.00' }}
+                {% set amt = (project.sales_profit if project.is_settled else (estimates.get(project.id) or {}).get('sales')) or 0 %}
+                <td class="amount {{ 'positive' if amt > 0 }} {{ 'estimated' if not project.is_settled }}"{% if not project.is_settled %} title="估算值：按当前金额计算，结算时以最终金额为准"{% endif %}>
+                    {{ "%.2f"|format(amt) }}
                 </td>
-                <td class="amount {{ 'positive' if project.company_profit and project.company_profit > 0 else '' }}">
-                    {{ "%.2f"|format(project.company_profit) if project.company_profit else '0.00' }}
+                {% set amt = (project.company_profit if project.is_settled else (estimates.get(project.id) or {}).get('company')) or 0 %}
+                <td class="amount {{ 'positive' if amt > 0 }} {{ 'estimated' if not project.is_settled }}"{% if not project.is_settled %} title="估算值：按当前金额计算，结算时以最终金额为准"{% endif %}>
+                    {{ "%.2f"|format(amt) }}
                 </td>
             </tr>
             {% endfor %}
 
             <!-- 汇总行（全部筛选结果） -->
             <tr class="summary-row">
-                <td></td>
-                {# 覆盖 HID/公司/创建日/类型 四列。原为 colspan=3，合计只有 16 格而表头 17 列，
-                   利润三列整体左移了一位 #}
-                <td colspan="5" style="font-weight: 600;">筛选结果汇总（{{ total_count }} 条）：</td>
+                {% if show_settle %}<td></td>{% endif %}
+                {# 覆盖 HID/公司/创建日/发票日/可结算日/类型 六列。列数要和表头一致，
+                   否则利润三列会错位 #}
+                <td colspan="6" style="font-weight: 600;">筛选结果汇总（{{ total_count }} 条）：</td>
                 <td class="amount">{{ "%.2f"|format(summary_total_selling|default(0)) }}</td>
                 <td class="amount">{{ "%.2f"|format(summary_total_cost|default(0)) }}</td>
                 <td class="amount {{ 'positive' if summary_total_pl and summary_total_pl > 0 else 'negative' if summary_total_pl and summary_total_pl < 0 else '' }}">
@@ -600,6 +657,8 @@
     {% if filter_book_date_to %}{% set _ = query_params.append('filter_book_date_to=' + filter_book_date_to) %}{% endif %}
     {% if filter_settleable_from %}{% set _ = query_params.append('filter_settleable_from=' + filter_settleable_from) %}{% endif %}
     {% if filter_settleable_to %}{% set _ = query_params.append('filter_settleable_to=' + filter_settleable_to) %}{% endif %}
+    {% if filter_invoice_from %}{% set _ = query_params.append('filter_invoice_from=' + filter_invoice_from|urlencode) %}{% endif %}
+    {% if filter_invoice_to %}{% set _ = query_params.append('filter_invoice_to=' + filter_invoice_to|urlencode) %}{% endif %}
     {% if filter_is_count_performance is not none and filter_is_count_performance != '' %}{% set _ = query_params.append('filter_is_count_performance=' + filter_is_count_performance|urlencode) %}{% endif %}
     {% if filter_balance %}{% set _ = query_params.append('filter_balance=' + filter_balance|urlencode) %}{% endif %}
     {% if filter_can_settle is not none and filter_can_settle != '' %}{% set _ = query_params.append('filter_can_settle=' + filter_can_settle|urlencode) %}{% endif %}
@@ -821,6 +880,7 @@
             filter_book_date_to: '{{ filter_book_date_to|default("") }}',
             filter_settleable_from: '{{ filter_settleable_from|default("") }}',
             filter_settleable_to: '{{ filter_settleable_to|default("") }}',
+            filter_invoice_to: '{{ filter_invoice_to|default("") }}',
             filter_can_settle: '{{ filter_can_settle if filter_can_settle is not none else "" }}',
             filter_is_count_performance: '{{ filter_is_count_performance if filter_is_count_performance is not none else "" }}',
             filter_order_type: '{{ filter_order_type|default("") }}',
@@ -849,79 +909,22 @@
         });
     }
 
+    // 切换结算状态标签页，保留其它筛选条件；
+    // 清空已勾选的记录，避免把别的标签页里看不见的项目一起结算
+    function switchStatusTab(settled, canSettle) {
+        const form = document.getElementById('filterForm');
+        form.elements['filter_is_count_performance'].value = settled;
+        form.elements['filter_can_settle'].value = canSettle;
+        clearSelection();
+        form.submit();
+    }
+
     function resetFilters() {
         const form = document.getElementById('filterForm');
         const inputs = form.querySelectorAll('input[type="text"], input[type="date"], select');
         inputs.forEach(input => { input.value = ''; });
         clearSelection();
         form.submit();
-    }
-
-    function calculateProfitDistribution() {
-        const selectedIds = getSelectedIds();
-        if (selectedIds.length === 0) {
-            alert('请先选择要计算利润分配的记录');
-            return;
-        }
-
-        if (!confirm(`确定要计算 ${selectedIds.length} 条记录的利润分配吗？\n\n注意：此操作将根据订单金额范围和利润自动计算并更新分配结果。`)) {
-            return;
-        }
-
-        fetch('/statement/calculate_profit_distribution', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'same-origin',
-            body: JSON.stringify({ header_ids: selectedIds })
-        })
-        .then(response => response.json())
-        .then(data => {
-            if (data.success) {
-                let message = data.message;
-                if (data.error_count > 0 && data.errors) {
-                    message += '\n\n错误详情：\n' + data.errors.join('\n');
-                }
-                clearSelection();
-                alert(message);
-                location.reload();
-            } else {
-                alert('操作失败: ' + data.message);
-            }
-        })
-        .catch(error => {
-            console.error('Error:', error);
-            alert('操作失败，请稍后再试');
-        });
-    }
-
-    function calculateAllUnsettledProfitDistribution() {
-        if (!confirm('确定要计算全部未结算单的利润分配吗？')) {
-            return;
-        }
-
-        fetch('/statement/calculate_all_unsettled_profit_distribution', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'same-origin',
-            body: JSON.stringify({})
-        })
-        .then(response => response.json())
-        .then(data => {
-            if (data.success) {
-                let message = data.message;
-                if (data.error_count > 0 && data.errors) {
-                    message += '\n\n错误详情：\n' + data.errors.join('\n');
-                }
-                alert(message);
-                location.reload();
-            } else {
-                alert('操作失败: ' + data.message);
-            }
-        })
-        .catch(error => {
-            console.error('Error:', error);
-            alert('操作失败，请稍后再试');
-        });
     }
 
     function exportToExcel() {

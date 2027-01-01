@@ -108,8 +108,11 @@ def settlement_list():
         all_filtered_ids = [p.id for p in base_query.with_entities(ProjectHeader.id).all()]
         all_filtered_stats = _get_project_stats(all_filtered_ids) if all_filtered_ids else {}
 
+        # 利润分配：已结算用存下的数，未结算实时估算
+        profit_map = _get_profit_map(all_filtered_ids)
+
         # 计算统计数据（基于筛选后的全部数据）
-        stats = _calculate_stats(all_filtered_stats, base_query)
+        stats = _calculate_stats(all_filtered_stats, base_query, profit_map)
 
         # 获取经办人列表（从员工表获取）
         from App_new.auth.models.auth import AuthUser, Role, UserProfile
@@ -176,6 +179,7 @@ def settlement_list():
             'business/projects/project_settlement.html',
             projects=projects,
             project_stats=project_stats,
+            profit_map=profit_map,
             pagination=pagination,
             stats=stats,
             staff_list=staff_list,
@@ -197,6 +201,7 @@ def settlement_list():
             'business/projects/project_settlement.html',
             projects=[],
             project_stats={},
+            profit_map={},
             pagination=None,
             stats={'can_settle_count': 0, 'settled_count': 0, 'unsettled_count': 0,
                    'page_total_profit': 0, 'page_total_selling': 0, 'page_total_cost': 0,
@@ -403,7 +408,35 @@ def _get_project_stats(project_ids):
     return project_stats
 
 
-def _calculate_stats(project_stats, base_query=None):
+def _get_profit_map(project_ids):
+    """取项目的订单类型和利润分配
+
+    已结算的用结算时存下的数；未结算的按当前 REF 金额实时估算（不写库），
+    与业绩结算页同一口径。
+    """
+    from App_new.finance.utils.profit_distribution import estimate_profit_distributions
+
+    if not project_ids:
+        return {}
+
+    rows = db.session.query(
+        ProjectHeader.id, ProjectHeader.is_settled, ProjectHeader.order_type,
+        ProjectHeader.operator_profit, ProjectHeader.sales_profit, ProjectHeader.company_profit
+    ).filter(ProjectHeader.id.in_(project_ids)).all()
+
+    profit_map = estimate_profit_distributions([r.id for r in rows if not r.is_settled])
+    for r in rows:
+        if r.is_settled:
+            profit_map[r.id] = {
+                'order_type': r.order_type,
+                'operator': r.operator_profit or 0,
+                'sales': r.sales_profit or 0,
+                'company': r.company_profit or 0,
+            }
+    return profit_map
+
+
+def _calculate_stats(project_stats, base_query=None, profit_map=None):
     """计算统计数据（基于筛选后的全部数据）"""
     # 基于筛选后的数据计算结算状态统计
     if base_query is not None:
@@ -425,23 +458,11 @@ def _calculate_stats(project_stats, base_query=None):
     # 计算可结算数量（筛选后全部数据中）
     can_settle_count = sum(1 for s in project_stats.values() if s.get('can_settle'))
 
-    # 利润分配汇总（需要从数据库查询筛选后的项目）
-    page_operator_profit = 0
-    page_sales_profit = 0
-    page_company_profit = 0
-
-    if project_stats:
-        project_ids = list(project_stats.keys())
-        profit_data = db.session.query(
-            db.func.sum(ProjectHeader.operator_profit),
-            db.func.sum(ProjectHeader.sales_profit),
-            db.func.sum(ProjectHeader.company_profit)
-        ).filter(ProjectHeader.id.in_(project_ids)).first()
-
-        if profit_data:
-            page_operator_profit = float(profit_data[0] or 0)
-            page_sales_profit = float(profit_data[1] or 0)
-            page_company_profit = float(profit_data[2] or 0)
+    # 利润分配汇总
+    profits = (profit_map or {}).values()
+    page_operator_profit = float(sum(p['operator'] for p in profits))
+    page_sales_profit = float(sum(p['sales'] for p in profits))
+    page_company_profit = float(sum(p['company'] for p in profits))
 
     return {
         'can_settle_count': can_settle_count,
@@ -530,10 +551,13 @@ def export_excel():
         project_ids = [p.id for p in projects]
         project_stats = _get_project_stats(project_ids)
 
+        profit_map = _get_profit_map(project_ids)
+
         # 构建Excel数据
         data = []
         for project in projects:
             pstats = project_stats.get(project.id, {})
+            profit = profit_map.get(project.id, {})
             data.append({
                 'HID': project.hid or '',
                 '公司名称': project.company.company_name if project.company else '',
@@ -548,10 +572,11 @@ def export_excel():
                 '已开票REF': pstats.get('invoiced_ref_count', 0),
                 'EO数': pstats.get('eo_count', 0),
                 '已付款EO': pstats.get('paid_eo_count', 0),
-                '订单类型': project.order_type or '',
-                '操作员利润': float(project.operator_profit) if project.operator_profit else 0.00,
-                '业务员利润': float(project.sales_profit) if project.sales_profit else 0.00,
-                '公司利润': float(project.company_profit) if project.company_profit else 0.00,
+                '订单类型': profit.get('order_type') or '',
+                '操作员利润': float(profit.get('operator') or 0),
+                '业务员利润': float(profit.get('sales') or 0),
+                '公司利润': float(profit.get('company') or 0),
+                '利润分配说明': '已结算' if project.is_settled else '估算',
                 '结算状态': '已结算' if project.is_settled else ('可结算' if pstats.get('can_settle') else '未结算'),
                 '结算时间': project.settled_at.strftime('%Y-%m-%d %H:%M') if project.settled_at else '',
                 '结算人': project.settled_by or ''
@@ -578,6 +603,6 @@ def export_excel():
         return jsonify({'success': False, 'message': f'导出失败: {str(e)}'}), 500
 
 
-# 利润分配接口已移除：分配在业绩结算页操作，结算时也会按当前 REF 自动重算。
+# 利润分配接口已移除：未结算的实时估算，结算时按当前 REF 重算并存下。
 
 

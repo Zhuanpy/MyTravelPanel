@@ -466,20 +466,23 @@
                     {{ pstats.paid_eo_count or 0 }}/{{ pstats.eo_count or 0 }}
                 </td>
                 <td>
-                    {% if project.order_type %}
-                        <span class="type-badge">{{ project.order_type }}</span>
+                    {% if profit_map.get(project.id, {}).get('order_type') %}
+                        <span class="type-badge">{{ profit_map[project.id].order_type }}</span>
                     {% else %}
                         <span class="text-muted">-</span>
                     {% endif %}
                 </td>
-                <td class="amount {{ 'positive' if project.operator_profit and project.operator_profit > 0 else 'negative' if project.operator_profit and project.operator_profit < 0 else '' }}">
-                    {{ "%.2f"|format(project.operator_profit|float) if project.operator_profit else '0.00' }}
+                {% set amt = profit_map.get(project.id, {}).get('operator', 0)|float %}
+                <td class="amount {{ 'positive' if amt > 0 else 'negative' if amt < 0 }}"{% if not project.is_settled %} style="font-style: italic; opacity: .75;" title="估算值：按当前金额计算，结算时以最终金额为准"{% endif %}>
+                    {{ "%.2f"|format(amt) }}
                 </td>
-                <td class="amount {{ 'positive' if project.sales_profit and project.sales_profit > 0 else 'negative' if project.sales_profit and project.sales_profit < 0 else '' }}">
-                    {{ "%.2f"|format(project.sales_profit|float) if project.sales_profit else '0.00' }}
+                {% set amt = profit_map.get(project.id, {}).get('sales', 0)|float %}
+                <td class="amount {{ 'positive' if amt > 0 else 'negative' if amt < 0 }}"{% if not project.is_settled %} style="font-style: italic; opacity: .75;" title="估算值：按当前金额计算，结算时以最终金额为准"{% endif %}>
+                    {{ "%.2f"|format(amt) }}
                 </td>
-                <td class="amount {{ 'positive' if project.company_profit and project.company_profit > 0 else 'negative' if project.company_profit and project.company_profit < 0 else '' }}">
-                    {{ "%.2f"|format(project.company_profit|float) if project.company_profit else '0.00' }}
+                {% set amt = profit_map.get(project.id, {}).get('company', 0)|float %}
+                <td class="amount {{ 'positive' if amt > 0 else 'negative' if amt < 0 }}"{% if not project.is_settled %} style="font-style: italic; opacity: .75;" title="估算值：按当前金额计算，结算时以最终金额为准"{% endif %}>
+                    {{ "%.2f"|format(amt) }}
                 </td>
                 <td>
                     {% if project.is_settled %}

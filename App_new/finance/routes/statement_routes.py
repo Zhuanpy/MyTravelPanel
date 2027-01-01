@@ -719,6 +719,8 @@ def performance_settlement():
         filter_order_type = request.args.get('filter_order_type', '')
         filter_settleable_from = request.args.get('filter_settleable_from', '')
         filter_settleable_to = request.args.get('filter_settleable_to', '')
+        filter_invoice_from = request.args.get('filter_invoice_from', '')
+        filter_invoice_to = request.args.get('filter_invoice_to', '')
 
         # 使用辅助函数构建查询
         query = build_performance_settlement_query(
@@ -726,22 +728,24 @@ def performance_settlement():
             filter_book_date_from, filter_book_date_to,
             filter_is_count_performance, filter_balance,
             filter_can_settle, filter_order_type,
-            filter_settleable_from, filter_settleable_to
+            filter_settleable_from, filter_settleable_to,
+            filter_invoice_from, filter_invoice_to
         )
 
         # 汇总统计（基于筛选条件，不分页）
         filtered_ids_query = query.with_entities(ProjectHeader.id)
 
         # 利润分配汇总
-        summary_operator_profit = query.with_entities(
-            func.sum(ProjectHeader.operator_profit)
-        ).scalar() or 0
-        summary_sales_profit = query.with_entities(
-            func.sum(ProjectHeader.sales_profit)
-        ).scalar() or 0
-        summary_company_profit = query.with_entities(
-            func.sum(ProjectHeader.company_profit)
-        ).scalar() or 0
+        # 已结算用结算时存下的数；未结算的实时估算，不读旧快照
+        stored = query.filter(ProjectHeader.is_settled == True).with_entities(
+            func.coalesce(func.sum(ProjectHeader.operator_profit), 0),
+            func.coalesce(func.sum(ProjectHeader.sales_profit), 0),
+            func.coalesce(func.sum(ProjectHeader.company_profit), 0)
+        ).first()
+        estimates = _estimate_unsettled(query)
+        summary_operator_profit = stored[0] + sum(e['operator'] for e in estimates.values())
+        summary_sales_profit = stored[1] + sum(e['sales'] for e in estimates.values())
+        summary_company_profit = stored[2] + sum(e['company'] for e in estimates.values())
 
         # 从REF聚合金额、成本、盈亏
         ref_summary = db.session.query(
@@ -944,6 +948,7 @@ def performance_settlement():
         return render_template('finance/statement/performance_settlement.html',
                              projects=projects,
                              finance_data=finance_data,
+                             estimates=estimates,
                              pagination=pagination,
                              search=search,
                              filter_consultant=filter_consultant,
@@ -956,6 +961,9 @@ def performance_settlement():
                              filter_order_type=filter_order_type,
                              filter_settleable_from=filter_settleable_from,
                              filter_settleable_to=filter_settleable_to,
+                             filter_invoice_from=filter_invoice_from,
+                             filter_invoice_to=filter_invoice_to,
+                             invoice_periods=_get_invoice_periods(project_ids),
                              staff_list=staff_list,
                              project_staff_display=project_staff_display,
                              total_count=total_count,
@@ -974,6 +982,85 @@ def performance_settlement():
         traceback.print_exc()
         return redirect(url_for('statement_routes.statement_data'))
 
+
+
+def _get_invoice_periods(project_ids):
+    """取项目的有效发票日期范围和跨财年标记
+
+    标记只是提醒人工判断提成归哪一年，不影响任何计算：
+      跨年     有效发票分属两个或以上财年，提成可按发票金额分摊
+      跨年重开 发票在开票财年之后才作废（作废日取总账冲销分录的日期），
+               原收入可能还留在上一财年
+
+    返回: {header_id: {'first', 'last', 'mark', 'tip'}}
+    """
+    from App_new.business.projects.models.invoice import ProjectInvoice
+    from App_new.finance.models.journal_entry import JournalEntry
+    from sqlalchemy import func
+
+    if not project_ids:
+        return {}
+
+    start_month = current_app.config.get('FISCAL_YEAR_START_MONTH', 1)
+
+    def fiscal_year(d):
+        return d.year + 1 if start_month > 1 and d.month >= start_month else d.year
+
+    rows = db.session.query(
+        ProjectInvoice.id, ProjectInvoice.header_id, ProjectInvoice.invoice_number,
+        ProjectInvoice.invoice_date, ProjectInvoice.status
+    ).filter(ProjectInvoice.header_id.in_(project_ids)).all()
+
+    cancelled_ids = [r.id for r in rows if r.status == 'cancelled']
+    reversed_on = {}
+    if cancelled_ids:
+        reversed_on = dict(db.session.query(
+            JournalEntry.source_id, func.max(JournalEntry.entry_date)
+        ).filter(
+            JournalEntry.source_type == 'invoice',
+            JournalEntry.source_id.in_(cancelled_ids),
+            JournalEntry.source_number.like('REV-%'),
+            JournalEntry.status != 'draft'
+        ).group_by(JournalEntry.source_id).all())
+
+    valid, late_cancelled = {}, {}
+    for r in rows:
+        if r.status != 'cancelled':
+            valid.setdefault(r.header_id, []).append(r.invoice_date)
+        elif r.id in reversed_on and fiscal_year(reversed_on[r.id]) > fiscal_year(r.invoice_date):
+            late_cancelled.setdefault(r.header_id, []).append(r)
+
+    result = {}
+    for pid in set(valid) | set(late_cancelled):
+        dates = valid.get(pid, [])
+        years = sorted({fiscal_year(d) for d in dates})
+        marks, tips = [], []
+        if len(years) > 1:
+            marks.append('跨年')
+            tips.append('有效发票分属 ' + '、'.join(f'FY{y}' for y in years) + '，提成可按发票金额分摊')
+        if pid in late_cancelled:
+            marks.append('跨年重开')
+            tips.append('；'.join(
+                f'发票 {r.invoice_number}（{r.invoice_date}）到 {reversed_on[r.id]} 才作废'
+                for r in late_cancelled[pid]) + '，请确认原收入是否还留在上一财年')
+        result[pid] = {
+            'first': min(dates) if dates else None,
+            'last': max(dates) if dates else None,
+            'mark': '、'.join(marks),
+            'tip': '；'.join(tips),
+        }
+    return result
+
+
+def _estimate_unsettled(query):
+    """对查询结果里的未结算项目实时估算利润分配（不写库）"""
+    from App_new.business.projects.models.project import ProjectHeader
+    from App_new.finance.utils.profit_distribution import estimate_profit_distributions
+
+    ids = [r.id for r in query.filter(
+        ProjectHeader.is_settled.isnot(True)
+    ).with_entities(ProjectHeader.id).all()]
+    return estimate_profit_distributions(ids)
 
 
 def _settleable_date_subquery():
@@ -1021,7 +1108,8 @@ def build_performance_settlement_query(search, filter_consultant, filter_sales_c
                                        filter_book_date_from, filter_book_date_to,
                                        filter_is_count_performance, filter_balance,
                                        filter_can_settle='', filter_order_type='',
-                                       filter_settleable_from='', filter_settleable_to=''):
+                                       filter_settleable_from='', filter_settleable_to='',
+                                       filter_invoice_from='', filter_invoice_to=''):
     """构建业绩结算查询的辅助函数（基于ProjectHeader）"""
     from App_new.business.projects.models.project import ProjectHeader, CustomerCompany
 
@@ -1029,7 +1117,8 @@ def build_performance_settlement_query(search, filter_consultant, filter_sales_c
                   filter_book_date_from or filter_book_date_to or
                   filter_is_count_performance != '' or filter_balance != '' or
                   filter_can_settle != '' or filter_order_type != '' or
-                  filter_settleable_from or filter_settleable_to)
+                  filter_settleable_from or filter_settleable_to or
+                  filter_invoice_from or filter_invoice_to)
 
     query = ProjectHeader.query.options(
         db.joinedload(ProjectHeader.company),
@@ -1140,9 +1229,26 @@ def build_performance_settlement_query(search, filter_consultant, filter_sales_c
         if filter_settleable_to:
             query = query.filter(sd.c.settleable_date <= filter_settleable_to)
 
+    # 发票日期筛选：只要有一张有效发票在范围内就列出，只决定项目出不出现，
+    # 订单类型和利润分配仍按整个项目的利润算
+    if filter_invoice_from or filter_invoice_to:
+        from App_new.business.projects.models.invoice import ProjectInvoice
+        inv_q = db.session.query(ProjectInvoice.header_id).filter(ProjectInvoice.status != 'cancelled')
+        if filter_invoice_from:
+            inv_q = inv_q.filter(ProjectInvoice.invoice_date >= filter_invoice_from)
+        if filter_invoice_to:
+            inv_q = inv_q.filter(ProjectInvoice.invoice_date <= filter_invoice_to)
+        query = query.filter(ProjectHeader.id.in_(inv_q))
+
     # 订单类型筛选
     if filter_order_type:
-        query = query.filter(ProjectHeader.order_type == filter_order_type)
+        # 未结算的按实时估算的类型筛选，与页面显示一致
+        matched = [pid for pid, e in _estimate_unsettled(ProjectHeader.query).items()
+                   if e['order_type'] == filter_order_type]
+        query = query.filter(db.or_(
+            db.and_(ProjectHeader.is_settled == True, ProjectHeader.order_type == filter_order_type),
+            ProjectHeader.id.in_(matched or [-1])
+        ))
 
     # 可结算状态筛选
     if filter_can_settle != '':
@@ -1264,6 +1370,8 @@ def performance_settlement_export():
         # 可结算日期筛选也要带上，否则导出的行数与页面显示的不一致
         filter_settleable_from = request.args.get('filter_settleable_from', '')
         filter_settleable_to = request.args.get('filter_settleable_to', '')
+        filter_invoice_from = request.args.get('filter_invoice_from', '')
+        filter_invoice_to = request.args.get('filter_invoice_to', '')
 
         # 构建查询
         query = build_performance_settlement_query(
@@ -1271,7 +1379,8 @@ def performance_settlement_export():
             filter_book_date_from, filter_book_date_to,
             filter_is_count_performance, filter_balance,
             filter_can_settle, filter_order_type,
-            filter_settleable_from, filter_settleable_to
+            filter_settleable_from, filter_settleable_to,
+            filter_invoice_from, filter_invoice_to
         )
         from sqlalchemy import func as sa_func
         query = query.order_by(sa_func.cast(sa_func.substring(ProjectHeader.hid, 2), db.Integer).asc())
@@ -1313,16 +1422,31 @@ def performance_settlement_export():
         staff_name_map_export = _build_staff_name_map(staff_list_export)
         project_staff_display = _resolve_project_staff_display(projects, staff_name_map_export)
 
+        invoice_periods = _get_invoice_periods(project_ids)
+
+        # 未结算项目的分配实时估算，与页面一致
+        estimates = _estimate_unsettled(query.order_by(None))
+
         # 准备Excel数据
         data = []
         for project in projects:
+            est = {} if project.is_settled else estimates.get(project.id, {})
+            order_type = project.order_type if project.is_settled else est.get('order_type')
+            operator_profit = project.operator_profit if project.is_settled else est.get('operator')
+            sales_profit = project.sales_profit if project.is_settled else est.get('sales')
+            company_profit = project.company_profit if project.is_settled else est.get('company')
             fm = finance_map.get(project.id, {'selling': 0, 'cost': 0})
+            period = invoice_periods.get(project.id, {})
             received = receipt_map.get(project.id, 0)
             psd = project_staff_display.get(project.id, {})
             data.append({
                 'HID': project.hid,
                 '公司名称': project.company.company_name if project.company else '',
                 '创建日期': project.created_at.strftime('%Y-%m-%d') if project.created_at else '',
+                '最早发票日': period['first'].strftime('%Y-%m-%d') if period.get('first') else '',
+                '最晚发票日': period['last'].strftime('%Y-%m-%d') if period.get('last') else '',
+                '跨年标记': period.get('mark', ''),
+                '跨年说明': period.get('tip', ''),
                 '总金额': fm['selling'],
                 '成本': fm['cost'],
                 '盈亏': fm['selling'] - fm['cost'],
@@ -1331,10 +1455,11 @@ def performance_settlement_export():
                 '业务员': psd.get('salesperson_names', project.salesperson_names or ''),
                 '是否已开票': '是' if project.id in invoice_ids else '否',
                 '是否已核算业绩': '是' if project.is_settled else '否',
-                '订单类型': project.order_type or '',
-                '操作员利润': float(project.operator_profit) if project.operator_profit else 0.00,
-                '业务员利润': float(project.sales_profit) if project.sales_profit else 0.00,
-                '公司利润': float(project.company_profit) if project.company_profit else 0.00,
+                '订单类型': order_type or '',
+                '操作员利润': float(operator_profit or 0),
+                '业务员利润': float(sales_profit or 0),
+                '公司利润': float(company_profit or 0),
+                '利润分配说明': '已结算' if project.is_settled else '估算',
             })
 
         df = pd.DataFrame(data)
@@ -1569,7 +1694,9 @@ def batch_settle_all_filtered():
             # 可结算日期筛选也必须带上：漏传的话「全部筛选结果-结算」
             # 会结算比页面显示更多的项目
             filters.get('filter_settleable_from', ''),
-            filters.get('filter_settleable_to', '')
+            filters.get('filter_settleable_to', ''),
+            filters.get('filter_invoice_from', ''),
+            filters.get('filter_invoice_to', '')
         )
 
         # 只取未结算的项目ID
@@ -1654,183 +1781,6 @@ def batch_settle_all_filtered():
         return jsonify({
             'success': False,
             'message': f'批量结算失败: {str(e)}'
-        }), 500
-
-
-@statement_blue.route('/calculate_profit_distribution', methods=['POST'])
-@csrf.exempt
-@login_required
-@staff_only
-def calculate_profit_distribution():
-    """计算并更新利润分配（仅可结算项目）"""
-    try:
-        from App_new.finance.utils.profit_distribution import (
-            calculate_profit_distribution, get_order_type, get_ratio_basis)
-        from App_new.business.projects.models.project import ProjectHeader
-        from decimal import Decimal
-
-        data = request.get_json()
-        project_ids = data.get('header_ids', [])
-
-        if not project_ids:
-            return jsonify({
-                'success': False,
-                'message': '请选择要计算利润分配的记录'
-            }), 400
-
-        # 获取可结算项目集合
-        can_settle_ids = _get_can_settle_project_ids()
-
-        projects = ProjectHeader.query.filter(
-            ProjectHeader.id.in_(project_ids)
-        ).all()
-
-        success_count = 0
-        skip_count = 0
-        error_count = 0
-        errors = []
-
-        for project in projects:
-            # 跳过不可结算的项目
-            if project.id not in can_settle_ids:
-                skip_count += 1
-                continue
-            try:
-                # 从REF聚合计算利润
-                profit = Decimal(str(project.total_profit))
-
-                # 退款/调整单沿用主单档位（与结算页同一口径）
-                ratio_basis = get_ratio_basis(project)
-                order_type = get_order_type(profit, ratio_basis)
-
-                if profit == 0:
-                    project.operator_profit = Decimal('0')
-                    project.sales_profit = Decimal('0')
-                    project.company_profit = Decimal('0')
-                    project.order_type = order_type
-                else:
-                    operator_profit, sales_profit, company_profit = calculate_profit_distribution(profit, ratio_basis)
-                    project.operator_profit = operator_profit
-                    project.sales_profit = sales_profit
-                    project.company_profit = company_profit
-                    project.order_type = order_type
-
-                success_count += 1
-
-            except Exception as e:
-                error_count += 1
-                errors.append(f'HID {project.hid}: {str(e)}')
-                logger.error(f'计算利润分配失败 (HID: {project.hid}): {str(e)}')
-
-        db.session.commit()
-
-        message = f'成功计算 {success_count} 条可结算记录的利润分配'
-        if skip_count > 0:
-            message += f'，跳过 {skip_count} 条不可结算记录'
-        if error_count > 0:
-            message += f'，{error_count} 条记录失败'
-
-        return jsonify({
-            'success': True,
-            'message': message,
-            'success_count': success_count,
-            'skip_count': skip_count,
-            'error_count': error_count,
-            'errors': errors if errors else None
-        })
-
-    except Exception as e:
-        db.session.rollback()
-        logger.error(f'批量计算利润分配失败: {str(e)}')
-        import traceback
-        traceback.print_exc()
-        return jsonify({
-            'success': False,
-            'message': f'批量计算失败: {str(e)}'
-        }), 500
-
-
-@statement_blue.route('/calculate_all_unsettled_profit_distribution', methods=['POST'])
-@csrf.exempt
-@login_required
-@staff_only
-def calculate_all_unsettled_profit_distribution():
-    """计算全部可结算的未结算单的利润分配（基于ProjectHeader）"""
-    try:
-        from App_new.finance.utils.profit_distribution import (
-            calculate_profit_distribution, get_order_type, get_ratio_basis)
-        from App_new.business.projects.models.project import ProjectHeader
-        from decimal import Decimal
-
-        # 获取可结算项目集合
-        can_settle_ids = _get_can_settle_project_ids()
-
-        # 查询所有未结算且可结算的项目
-        projects = ProjectHeader.query.filter(
-            ProjectHeader.is_settled == False,
-            ProjectHeader.id.in_(can_settle_ids) if can_settle_ids else False
-        ).all()
-
-        if not projects:
-            return jsonify({
-                'success': True,
-                'message': '没有找到可结算的未结算单',
-                'success_count': 0,
-                'error_count': 0
-            })
-
-        success_count = 0
-        error_count = 0
-        errors = []
-
-        for project in projects:
-            try:
-                profit = Decimal(str(project.total_profit))
-                # 退款/调整单沿用主单档位（与结算页同一口径）
-                ratio_basis = get_ratio_basis(project)
-                order_type = get_order_type(profit, ratio_basis)
-
-                if profit == 0:
-                    project.operator_profit = Decimal('0')
-                    project.sales_profit = Decimal('0')
-                    project.company_profit = Decimal('0')
-                    project.order_type = order_type
-                else:
-                    operator_profit, sales_profit, company_profit = calculate_profit_distribution(profit, ratio_basis)
-                    project.operator_profit = operator_profit
-                    project.sales_profit = sales_profit
-                    project.company_profit = company_profit
-                    project.order_type = order_type
-
-                success_count += 1
-
-            except Exception as e:
-                error_count += 1
-                errors.append(f'HID {project.hid}: {str(e)}')
-                logger.error(f'计算利润分配失败 (HID: {project.hid}): {str(e)}')
-
-        db.session.commit()
-
-        message = f'成功计算 {success_count} 条可结算未结算单的利润分配'
-        if error_count > 0:
-            message += f'，{error_count} 条记录失败'
-
-        return jsonify({
-            'success': True,
-            'message': message,
-            'success_count': success_count,
-            'error_count': error_count,
-            'errors': errors if errors else None
-        })
-
-    except Exception as e:
-        db.session.rollback()
-        logger.error(f'批量计算全部未结算单利润分配失败: {str(e)}')
-        import traceback
-        traceback.print_exc()
-        return jsonify({
-            'success': False,
-            'message': f'批量计算失败: {str(e)}'
         }), 500
 
 
