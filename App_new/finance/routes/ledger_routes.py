@@ -11,7 +11,7 @@ from App_new.utils.decorators import staff_only
 from App_new.finance.models.chart_of_account import ChartOfAccount
 from App_new.finance.models.journal_entry import JournalEntry, JournalEntryLine
 from App_new.finance.models.shareholder_loan import ShareholderLoan, ShareholderLoanRepayment, ShareholderLoanRepaymentDetail
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 from decimal import Decimal
 from sqlalchemy import func, case
 from decimal import InvalidOperation
@@ -41,6 +41,24 @@ def fiscal_year_start(as_of):
     month = current_app.config.get('FISCAL_YEAR_START_MONTH', 1)
     year = as_of.year if as_of.month >= month else as_of.year - 1
     return date(year, month, 1)
+
+
+@ledger_blue.context_processor
+def _inject_period_presets():
+    """报表筛选的日期快捷按钮。本财年只到今天，和报表默认的 Year To Date 一致"""
+    today = date.today()
+    month_start = today.replace(day=1)
+    last_month_end = month_start - timedelta(days=1)
+    fy_start = fiscal_year_start(today)
+    last_fy_end = fy_start - timedelta(days=1)
+    ranges = [
+        ('本月', month_start, today),
+        ('上个月', last_month_end.replace(day=1), last_month_end),
+        (f'本财年 FY{last_fy_end.year + 1}', fy_start, today),
+        (f'上财年 FY{last_fy_end.year}', fy_start.replace(year=fy_start.year - 1), last_fy_end),
+    ]
+    return {'period_presets': [
+        {'label': label, 'start': start.isoformat(), 'end': end.isoformat()} for label, start, end in ranges]}
 
 
 # ==================== Ledger 首页 ====================
