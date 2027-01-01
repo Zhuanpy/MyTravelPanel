@@ -44,8 +44,8 @@ def fiscal_year_start(as_of):
 
 
 @ledger_blue.context_processor
-def _inject_period_presets():
-    """报表筛选的日期快捷按钮。本财年只到今天，和报表默认的 Year To Date 一致"""
+def period_presets_context():
+    """报表筛选的日期快捷按钮，发票列表也在用。本财年只到今天，和报表默认的 Year To Date 一致"""
     today = date.today()
     month_start = today.replace(day=1)
     last_month_end = month_start - timedelta(days=1)

@@ -1645,7 +1645,9 @@ def invoice_list():
                 pass
         all_tags = sorted(tag_set)
 
+        from App_new.finance.routes.ledger_routes import period_presets_context
         return render_template('business/projects/project_invoice/invoice_list.html',
+                             **period_presets_context(),
                              invoices=items,
                              pagination=pagination,
                              statuses=statuses,

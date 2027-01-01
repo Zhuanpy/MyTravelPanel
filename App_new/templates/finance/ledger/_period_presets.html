@@ -1,5 +1,5 @@
-{# 日期快捷按钮，放在报表的筛选表单里：填好日期并直接生成。
-   period_presets 由 ledger_routes 的 context_processor 提供 #}
+{# 日期快捷按钮，放在报表或列表的筛选表单里：填好日期并直接生成。
+   period_presets 由 ledger_routes 的 period_presets_context 提供 #}
 {% if period_presets %}
 <div class="col-12 period-presets d-print-none" style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px;">
     <span class="text-muted small">快捷选择</span>
@@ -21,6 +21,8 @@ function applyPeriod(button, start, end) {
     fill('[name="start_date"], #startDate', start);
     fill('[name="end_date"], #endDate', end);
     fill('[name="as_of_date"]', end);
+    // 按日期区间筛选时月份不生效，清掉免得误会
+    fill('[name="month"]', '');
     // 日记账列表没有表单，用页面自己的筛选函数
     if (form) form.requestSubmit(); else applyFilters();
 }

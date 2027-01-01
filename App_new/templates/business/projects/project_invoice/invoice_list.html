@@ -257,6 +257,9 @@
                         </button>
                     </div>
                 </div>
+                {% with start_date = current_filters.start_date, end_date = current_filters.end_date %}
+                {% include "finance/ledger/_period_presets.html" %}
+                {% endwith %}
             </div>
         </form>
     </div>
