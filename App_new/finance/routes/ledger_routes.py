@@ -1424,7 +1424,7 @@ def report_balance_sheet():
             capital_items.remove(item)
 
     # 将净利润加入资本总计
-    total_capital_current = total_equity_current + net_income_current
+    total_capital_current = total_equity_current + retained_current + net_income_current
     total_capital_ytd = total_equity_ytd + retained_earnings + net_income_ytd
 
     # ============ 汇总计算 ============
