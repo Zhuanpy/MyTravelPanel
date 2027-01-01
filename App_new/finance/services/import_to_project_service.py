@@ -653,6 +653,11 @@ class ImportToProjectService:
                 project_header.updated_at = datetime.utcnow()
                 self.stats['headers_updated'] += 1
             else:
+                # 名字对不上账号的先报错，不写库，以免影响同批其它订单；
+                # 没写名字的由模型默认成经办人
+                for label, name, uid in (('操作员', consultant_name, op_uid), ('业务员', sales_consultant_name, sp_uid)):
+                    if name and not uid:
+                        raise ValueError(f'{label}「{name}」找不到对应的员工账号')
                 # 创建新的 ProjectHeader（staff_name 由事件自动同步）
                 project_header = ProjectHeader(
                     hid=hid,

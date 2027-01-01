@@ -930,3 +930,34 @@ def _sync_staff_name(target, value, oldvalue, initiator):
             pass
     elif value is None:
         target.staff_name = None
+
+
+# 操作员、业务员必填：没填的提成结算时分不到任何人
+_STAFF_ROLES = (('operator', '操作员'), ('salesperson', '业务员'))
+
+
+@event.listens_for(ProjectHeader, 'before_insert')
+def _require_staff_on_insert(mapper, connection, target):
+    """新建订单时保证操作员、业务员都有，所有建单入口共用
+
+    没填就用经办人；只有姓名、对不上账号的不猜，直接报错，避免提成算给别人。
+    """
+    for role, label in _STAFF_ROLES:
+        if (getattr(target, f'{role}_ids') or '').strip():
+            continue
+        name = (getattr(target, f'{role}_names') or '').strip()
+        if name and name != (target.staff_name or '').strip():
+            raise ValueError(f'{label}「{name}」找不到对应的员工账号，请先选择{label}')
+        if not target.staff_id:
+            raise ValueError(f'{label}必填，不能创建订单')
+        setattr(target, f'{role}_ids', str(target.staff_id))
+        setattr(target, f'{role}_names', target.staff_name)
+
+
+@event.listens_for(ProjectHeader, 'before_update')
+def _keep_staff_on_update(mapper, connection, target):
+    """已填的操作员、业务员不能清空；历史空数据不受影响，仍可改其它字段"""
+    for role, label in _STAFF_ROLES:
+        history = db.inspect(target).attrs[f'{role}_ids'].history
+        if history.has_changes() and not (getattr(target, f'{role}_ids') or '').strip():
+            raise ValueError(f'{label}必填，不能清空')

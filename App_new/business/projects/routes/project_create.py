@@ -21,7 +21,13 @@ project_create = Blueprint('project_create', __name__)
 @staff_only
 def create_header():
     """创建新项目（HID项目）- 基于旧app的实现"""
+    from App_new.business.projects.routes.project_header import get_staff_options, set_header_staff
+
     form = ProjectHeaderForm()
+    # 操作员和业务员默认为经办人（当前登录用户）
+    staff_list = get_staff_options([current_user.id])
+    selected_operator_ids = request.form.getlist('operator_ids') or [str(current_user.id)]
+    selected_salesperson_ids = request.form.getlist('salesperson_ids') or [str(current_user.id)]
     
     if form.validate_on_submit():
         try:
@@ -53,11 +59,7 @@ def create_header():
                 header.leader_name = header.staff_name
             else:
                 header.leader_name = form.leader_name.data
-            # 操作员和业务员默认为经办人
-            header.operator_ids = str(staff_id) if staff_id else None
-            header.operator_names = header.staff_name
-            header.salesperson_ids = str(staff_id) if staff_id else None
-            header.salesperson_names = header.staff_name
+            set_header_staff(header, selected_operator_ids, selected_salesperson_ids, staff_list)
             db.session.add(header)
             db.session.commit()
             
@@ -97,7 +99,10 @@ def create_header():
     # 设置默认状态为"进行中"
     form.status.data = 'active'
     
-    return render_template('business/projects/project_header/create_header.html', form=form, hid=hid)
+    return render_template('business/projects/project_header/create_header.html', form=form, hid=hid,
+                           staff_list=staff_list,
+                           selected_operator_ids=selected_operator_ids,
+                           selected_salesperson_ids=selected_salesperson_ids)
 
 @project_create.route('/api/generate-hid')
 @login_required

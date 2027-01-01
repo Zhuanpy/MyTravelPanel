@@ -105,35 +105,37 @@
                         </div>
                     </div>
                 </div>
-                {% if is_edit and staff_list %}
+                {% if staff_list %}
                 <div class="row">
                     <div class="col-md-6">
                         <div class="mb-3">
-                            <label class="form-label">操作员</label>
-                            <select name="operator_ids" id="operator_ids" class="form-select form-select-sm" multiple size="4">
+                            <label class="form-label" for="operator_ids">操作员 <span class="text-danger">*</span></label>
+                            <select name="operator_ids" id="operator_ids" class="form-select form-select-sm" required multiple size="4">
                                 {% for staff in staff_list %}
                                 <option value="{{ staff.id }}" {% if staff.id|string in selected_operator_ids %}selected{% endif %}>
                                     {{ staff.name }} ({{ staff.username }})
                                 </option>
                                 {% endfor %}
                             </select>
-                            <small class="text-muted">按住 Ctrl 键可多选</small>
+                            <small class="text-muted">必填，决定提成分给谁。按住 Ctrl 键可多选</small>
                         </div>
                     </div>
                     <div class="col-md-6">
                         <div class="mb-3">
-                            <label class="form-label">业务员</label>
-                            <select name="salesperson_ids" id="salesperson_ids" class="form-select form-select-sm" multiple size="4">
+                            <label class="form-label" for="salesperson_ids">业务员 <span class="text-danger">*</span></label>
+                            <select name="salesperson_ids" id="salesperson_ids" class="form-select form-select-sm" required multiple size="4">
                                 {% for staff in staff_list %}
                                 <option value="{{ staff.id }}" {% if staff.id|string in selected_salesperson_ids %}selected{% endif %}>
                                     {{ staff.name }} ({{ staff.username }})
                                 </option>
                                 {% endfor %}
                             </select>
-                            <small class="text-muted">按住 Ctrl 键可多选</small>
+                            <small class="text-muted">必填，决定提成分给谁。按住 Ctrl 键可多选</small>
                         </div>
                     </div>
                 </div>
+                {% endif %}
+                {% if is_edit and staff_list %}
                 <div class="row">
                     <div class="col-md-6">
                         <div class="mb-3">

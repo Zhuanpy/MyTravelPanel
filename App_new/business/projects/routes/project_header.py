@@ -59,6 +59,35 @@ def header_detail(header_id):
                          prev_header=prev_header, 
                          next_header=next_header)
 
+def get_staff_options(include_ids=()):
+    """操作员/业务员下拉选项：在职的 staff、admin，加上 include_ids 里已选但已离职的"""
+    users = db.session.query(
+        AuthUser.id, AuthUser.username, UserProfile.first_name, UserProfile.last_name
+    ).join(Role, AuthUser.role_id == Role.id).outerjoin(
+        UserProfile, AuthUser.id == UserProfile.user_id
+    ).filter(db.or_(
+        db.and_(Role.name.in_(('staff', 'admin')), AuthUser.is_active == True),
+        AuthUser.id.in_([int(i) for i in include_ids if str(i).strip().isdigit()] or [-1])
+    )).all()
+    return [{
+        'id': u.id,
+        # 优先使用profile中的姓名，否则使用username
+        'name': f"{u.first_name or ''}{u.last_name or ''}".strip() or u.username,
+        'username': u.username
+    } for u in users]
+
+
+def set_header_staff(header, operator_ids, salesperson_ids, staff_list):
+    """写入操作员、业务员，缺一个都不行"""
+    name_map = {str(s['id']): s['name'] for s in staff_list}
+    for role, label, ids in (('operator', '操作员', operator_ids), ('salesperson', '业务员', salesperson_ids)):
+        ids = [i for i in ids if i in name_map]
+        if not ids:
+            raise ValueError(f'{label}必填，请至少选择一人')
+        setattr(header, f'{role}_ids', ','.join(ids))
+        setattr(header, f'{role}_names', ','.join(name_map[i] for i in ids))
+
+
 @project_header.route('/<int:header_id>/edit', methods=['GET', 'POST'])
 @login_required
 @staff_only
@@ -76,42 +105,10 @@ def edit_header(header_id):
     first_ref = ProjectRef.query.filter_by(header_id=header_id).order_by(ProjectRef.id.asc()).first()
     first_ref_name = first_ref.description if first_ref and first_ref.description else None
 
-    # 获取员工列表（staff和admin角色）
-    staff_role = Role.query.filter_by(name='staff').first()
-    admin_role = Role.query.filter_by(name='admin').first()
-    role_ids = []
-    if staff_role:
-        role_ids.append(staff_role.id)
-    if admin_role:
-        role_ids.append(admin_role.id)
-
-    staff_users = []
-    if role_ids:
-        staff_users = db.session.query(
-            AuthUser.id,
-            AuthUser.username,
-            UserProfile.first_name,
-            UserProfile.last_name
-        ).outerjoin(
-            UserProfile, AuthUser.id == UserProfile.user_id
-        ).filter(
-            AuthUser.role_id.in_(role_ids),
-            AuthUser.is_active == True
-        ).all()
-
-    # 转换为列表格式
-    staff_list = []
-    for user in staff_users:
-        # 优先使用profile中的姓名，否则使用username
-        if user.first_name or user.last_name:
-            display_name = f"{user.first_name or ''}{user.last_name or ''}".strip()
-        else:
-            display_name = user.username
-        staff_list.append({
-            'id': user.id,
-            'name': display_name,
-            'username': user.username
-        })
+    # 获取当前选中的操作员和业务员ID列表
+    selected_operator_ids = header.operator_ids.split(',') if header.operator_ids else []
+    selected_salesperson_ids = header.salesperson_ids.split(',') if header.salesperson_ids else []
+    staff_list = get_staff_options(selected_operator_ids + selected_salesperson_ids)
 
     if request.method == 'POST':
         try:
@@ -166,44 +163,10 @@ def edit_header(header_id):
                         raise ValueError(f'{related.hid} 本身是调整单，不能作为主单')
                     header.related_header_id = related.id
 
-            # 处理操作员和业务员多选
-            operator_ids = request.form.getlist('operator_ids')
-            salesperson_ids = request.form.getlist('salesperson_ids')
-
-            # 构建ID和姓名字符串
-            if operator_ids:
-                header.operator_ids = ','.join(operator_ids)
-                # 获取对应的姓名
-                op_names = []
-                for op_id in operator_ids:
-                    for s in staff_list:
-                        if str(s['id']) == op_id:
-                            op_names.append(s['name'])
-                            break
-                header.operator_names = ','.join(op_names)
-            else:
-                # 如果没有选择操作员ID，保留原有的姓名（可能是手动输入的）
-                # 只有当原来也没有姓名时才清空
-                if not header.operator_names:
-                    header.operator_ids = None
-                    header.operator_names = None
-
-            if salesperson_ids:
-                header.salesperson_ids = ','.join(salesperson_ids)
-                # 获取对应的姓名
-                sp_names = []
-                for sp_id in salesperson_ids:
-                    for s in staff_list:
-                        if str(s['id']) == sp_id:
-                            sp_names.append(s['name'])
-                            break
-                header.salesperson_names = ','.join(sp_names)
-            else:
-                # 如果没有选择业务员ID，保留原有的姓名（可能是手动输入的）
-                # 只有当原来也没有姓名时才清空
-                if not header.salesperson_names:
-                    header.salesperson_ids = None
-                    header.salesperson_names = None
+            # 页面上是必填；接口调用没传的沿用原来的人
+            selected_operator_ids = request.form.getlist('operator_ids') or selected_operator_ids
+            selected_salesperson_ids = request.form.getlist('salesperson_ids') or selected_salesperson_ids
+            set_header_staff(header, selected_operator_ids, selected_salesperson_ids, staff_list)
 
             db.session.commit()
 
@@ -215,10 +178,6 @@ def edit_header(header_id):
         for field, errors in form.errors.items():
             for error in errors:
                 flash(f'{getattr(form, field).label.text}: {error}', 'error')
-
-    # 获取当前选中的操作员和业务员ID列表
-    selected_operator_ids = header.operator_ids.split(',') if header.operator_ids else []
-    selected_salesperson_ids = header.salesperson_ids.split(',') if header.salesperson_ids else []
 
     return render_template('business/projects/project_header/create_header.html',
                          form=form,
