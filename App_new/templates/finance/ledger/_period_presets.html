@@ -18,8 +18,8 @@ function applyPeriod(button, start, end) {
         const input = root.querySelector(selector);
         if (input) input.value = value;
     };
-    fill('[name="start_date"], #startDate', start);
-    fill('[name="end_date"], #endDate', end);
+    fill('[name="start_date"], [name="date_from"], #startDate', start);
+    fill('[name="end_date"], [name="date_to"], #endDate', end);
     fill('[name="as_of_date"]', end);
     // 按日期区间筛选时月份不生效，清掉免得误会
     fill('[name="month"]', '');

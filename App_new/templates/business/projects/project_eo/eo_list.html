@@ -83,11 +83,11 @@
                 </select>
             </div>
             <div class="col-auto">
-                <input type="date" class="form-control" name="date_from" value="{{ current_filters.date_from or '' }}" title="起始日期" style="width: 140px;">
+                <input type="date" class="form-control" name="date_from" value="{{ current_filters.date_from or '' }}" title="EO 日期 起" style="width: 140px;">
             </div>
             <div class="col-auto d-flex align-items-center">~</div>
             <div class="col-auto">
-                <input type="date" class="form-control" name="date_to" value="{{ current_filters.date_to or '' }}" title="结束日期" style="width: 140px;">
+                <input type="date" class="form-control" name="date_to" value="{{ current_filters.date_to or '' }}" title="EO 日期 止" style="width: 140px;">
             </div>
             <div class="col-auto">
                 <input type="text" class="form-control" name="keyword" placeholder="搜索..." value="{{ current_filters.keyword or '' }}" style="width: 150px;">
@@ -96,6 +96,9 @@
                 <button type="submit" class="btn btn-primary"><i class="fas fa-search"></i></button>
                 <a href="{{ url_for('business_projects.project_eo.eo_list') }}" class="btn btn-secondary"><i class="fas fa-undo"></i></a>
             </div>
+            {% with start_date = current_filters.date_from, end_date = current_filters.date_to %}
+            {% include "finance/ledger/_period_presets.html" %}
+            {% endwith %}
         </form>
     </div>
 
@@ -137,7 +140,7 @@
                             {{ eo.eo_number }}
                         </a>
                     </td>
-                    <td>{{ eo.created_at.strftime('%Y-%m-%d') if eo.created_at else '-' }}</td>
+                    <td>{{ eo.eo_date.strftime('%Y-%m-%d') if eo.eo_date else '-' }}</td>
                     <td>
                         {% if eo.project_id and eo.project_hid %}
                         <a href="{{ url_for('business_projects.detail.project_detail', project_id=eo.project_id) }}" 

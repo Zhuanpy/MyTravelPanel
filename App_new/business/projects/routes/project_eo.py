@@ -1671,6 +1671,40 @@ def quick_create_eo(ref_id):
         }), 500
 
 
+def _eo_day():
+    """EO 的业务日期：优先 eo_date，没填才用创建时间
+
+    旧系统迁移来的 EO，创建时间都是导入那天，不能拿来按期间筛选。
+    """
+    return db.func.coalesce(ProjectEO.eo_date, db.func.date(ProjectEO.created_at))
+
+
+def _eo_date_filters():
+    """EO 列表和导出共用的日期条件：date_range 优先，其次 date_from / date_to"""
+    from datetime import date, datetime, timedelta
+
+    today = date.today()
+    date_range = request.args.get('date_range', '')
+    start = end = None
+    if date_range == 'today':
+        start = end = today
+    elif date_range == 'week':
+        start = today - timedelta(days=today.weekday())
+        end = start + timedelta(days=6)
+    elif date_range in ('month', 'quarter', 'year'):
+        months = {'month': 1, 'quarter': 3, 'year': 12}[date_range]
+        start = today.replace(month=(today.month - 1) // months * months + 1, day=1)
+        end = (start + timedelta(days=31 * months)).replace(day=1) - timedelta(days=1)
+    elif not date_range:
+        def parse(name):
+            try:
+                return datetime.strptime(request.args.get(name, ''), '%Y-%m-%d').date()
+            except ValueError:
+                return None
+        start, end = parse('date_from'), parse('date_to')
+    return ([_eo_day() >= start] if start else []) + ([_eo_day() <= end] if end else [])
+
+
 @project_eo.route('/list')
 @login_required
 @staff_only
@@ -1679,7 +1713,7 @@ def eo_list():
     try:
         from sqlalchemy import and_, or_, desc, asc
         from sqlalchemy.orm import aliased
-        from datetime import datetime, timedelta
+        from datetime import datetime
         from App_new.business.projects.models.ref import ProjectRef
         from App_new.business.projects.models.project import ProjectHeader, CustomerCompany
 
@@ -1777,50 +1811,7 @@ def eo_list():
             if external_system:
                 filters.append(ProjectEO.external_system.ilike(f'%{external_system}%'))
 
-            if date_range:
-                today = datetime.now().date()
-                if date_range == 'today':
-                    start_date = today
-                    end_date = today + timedelta(days=1)
-                elif date_range == 'week':
-                    start_date = today - timedelta(days=today.weekday())
-                    end_date = start_date + timedelta(days=7)
-                elif date_range == 'month':
-                    start_date = today.replace(day=1)
-                    if today.month == 12:
-                        end_date = today.replace(year=today.year + 1, month=1, day=1)
-                    else:
-                        end_date = today.replace(month=today.month + 1, day=1)
-                elif date_range == 'quarter':
-                    quarter = (today.month - 1) // 3
-                    start_date = today.replace(month=quarter * 3 + 1, day=1)
-                    if quarter == 3:
-                        end_date = today.replace(year=today.year + 1, month=1, day=1)
-                    else:
-                        end_date = today.replace(month=quarter * 3 + 4, day=1)
-                elif date_range == 'year':
-                    start_date = today.replace(month=1, day=1)
-                    end_date = today.replace(year=today.year + 1, month=1, day=1)
-
-                filters.append(and_(
-                    ProjectEO.created_at >= start_date,
-                    ProjectEO.created_at < end_date
-                ))
-
-            # 自定义日期范围筛选（优先级低于date_range）
-            if not date_range:
-                if date_from:
-                    try:
-                        start_dt = datetime.strptime(date_from, '%Y-%m-%d')
-                        filters.append(ProjectEO.created_at >= start_dt)
-                    except ValueError:
-                        pass
-                if date_to:
-                    try:
-                        end_dt = datetime.strptime(date_to, '%Y-%m-%d') + timedelta(days=1)
-                        filters.append(ProjectEO.created_at < end_dt)
-                    except ValueError:
-                        pass
+            filters.extend(_eo_date_filters())
 
             if min_amount is not None and min_amount > 0:
                 filters.append(ProjectRef.cost_price >= float(min_amount))
@@ -1891,18 +1882,16 @@ def eo_list():
         
         # 排序
         if sort_by == 'created_at':
-            order_column = ProjectEO.created_at
+            order_column = _eo_day()
         elif sort_by == 'amount':
             order_column = ProjectRef.cost_price
         elif sort_by == 'status':
             order_column = ProjectEO.status
         else:
-            order_column = ProjectEO.created_at
-        
-        if sort_order == 'asc':
-            query = query.order_by(asc(order_column))
-        else:
-            query = query.order_by(desc(order_column))
+            order_column = _eo_day()
+
+        direction = asc if sort_order == 'asc' else desc
+        query = query.order_by(direction(order_column), direction(ProjectEO.id))
         
         # 分页
         try:
@@ -2049,6 +2038,7 @@ def eo_list():
                 'status_display': get_status_display(eo.status),
                 'payment_display': '已付款' if (hasattr(eo, 'is_paid') and eo.is_paid) else '未付款',
                 'status_color': get_status_color(eo.status),
+                'eo_date': eo.eo_date or eo.created_at,
                 'created_at': eo.created_at,
                 'updated_at': eo.updated_at,
                 # 发票信息
@@ -2087,9 +2077,11 @@ def eo_list():
         supplier_types = BusinessType.query.filter_by(is_active=True).order_by(BusinessType.sort_order).all()
         
         # 计算筛选结果数量
-        filtered_count = pagination.total if any([supplier_type, status, supplier_id, external_system, date_range, min_amount, max_amount, keyword, has_invoice, match_status, payment_status]) else None
+        filtered_count = pagination.total if any([supplier_type, status, supplier_id, external_system, date_range, date_from, date_to, min_amount, max_amount, keyword, has_invoice, match_status, payment_status]) else None
 
+        from App_new.finance.routes.ledger_routes import period_presets_context
         return render_template('business/projects/project_eo/eo_list.html',
+                             **period_presets_context(),
                              eos=eos,
                              pagination=pagination,
                              suppliers=suppliers,
@@ -2189,7 +2181,7 @@ def eo_export():
         from flask import make_response
         from sqlalchemy import and_, or_, desc, asc
         from sqlalchemy.orm import aliased
-        from datetime import datetime, timedelta
+        from datetime import datetime
         from App_new.business.projects.models.ref import ProjectRef
         from App_new.business.projects.models.project import ProjectHeader, CustomerCompany
         from App_new.shared.models.business_types import BusinessType
@@ -2203,7 +2195,6 @@ def eo_export():
         status = request.args.get('status', '')
         supplier_id = request.args.get('supplier', None, type=int)
         external_system = request.args.get('external_system', '')
-        date_range = request.args.get('date_range', '')
         min_amount = request.args.get('min_amount', None, type=float)
         max_amount = request.args.get('max_amount', None, type=float)
         keyword = request.args.get('keyword', '')
@@ -2264,35 +2255,9 @@ def eo_export():
         if external_system:
             filters.append(ProjectEO.external_system.ilike(f'%{external_system}%'))
 
-        if date_range:
-            today = datetime.now().date()
-            if date_range == 'today':
-                start_date = today
-                end_date = today + timedelta(days=1)
-            elif date_range == 'week':
-                start_date = today - timedelta(days=today.weekday())
-                end_date = start_date + timedelta(days=7)
-            elif date_range == 'month':
-                start_date = today.replace(day=1)
-                if today.month == 12:
-                    end_date = today.replace(year=today.year + 1, month=1, day=1)
-                else:
-                    end_date = today.replace(month=today.month + 1, day=1)
-            elif date_range == 'quarter':
-                quarter = (today.month - 1) // 3
-                start_date = today.replace(month=quarter * 3 + 1, day=1)
-                if quarter == 3:
-                    end_date = today.replace(year=today.year + 1, month=1, day=1)
-                else:
-                    end_date = today.replace(month=quarter * 3 + 4, day=1)
-            elif date_range == 'year':
-                start_date = today.replace(month=1, day=1)
-                end_date = today.replace(year=today.year + 1, month=1, day=1)
-
-            filters.append(and_(
-                ProjectEO.created_at >= start_date,
-                ProjectEO.created_at < end_date
-            ))
+        # 列表页选了匹配状态时不看日期，导出保持一致
+        if not match_status:
+            filters.extend(_eo_date_filters())
 
         if min_amount is not None and min_amount > 0:
             filters.append(ProjectRef.cost_price >= float(min_amount))
@@ -2364,7 +2329,7 @@ def eo_export():
             query = query.filter(and_(*filters))
 
         # 排序
-        query = query.order_by(desc(ProjectEO.created_at))
+        query = query.order_by(desc(_eo_day()), desc(ProjectEO.id))
 
         # 获取所有数据（不分页）
         results = query.all()
@@ -2398,7 +2363,7 @@ def eo_export():
 
             export_data.append({
                 'EO No': eo.eo_number or '',
-                'EO Date': eo.created_at.strftime('%Y-%m-%d') if eo.created_at else '',
+                'EO Date': (eo.eo_date or eo.created_at).strftime('%Y-%m-%d') if (eo.eo_date or eo.created_at) else '',
                 'HID': project_hid or '',
                 'REF': ref_number or '',
                 'Invoice': invoice_number,
