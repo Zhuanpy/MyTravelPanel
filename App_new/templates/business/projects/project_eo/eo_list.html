@@ -27,15 +27,21 @@
     .payment-paid { background: #28a745; }
     .payment-unpaid { background: #ffc107; color: #212529; }
     .filter-row { background: #f8f9fa; padding: 12px 14px; border-radius: 6px; margin-bottom: 15px; }
-    .filter-row .form-control, .filter-row .form-select { height: 38px; font-size: 0.95rem; padding: 6px 10px; }
-    .filter-row .btn { height: 38px; padding: 6px 14px; font-size: 0.95rem; }
+    .filter-row .form-control, .filter-row .form-select { height: 32px; font-size: 0.82rem; padding: 4px 8px; }
+    .filter-row .form-select { padding-right: 24px; background-position: right 6px center; }
+    .filter-row #supplier_filter { width: 120px; }
+    .filter-row .btn { height: 32px; padding: 4px 9px; font-size: 0.82rem; white-space: nowrap; }
     .amount-col { text-align: right; font-family: monospace; }
+    .stat-bar { display: flex; flex-wrap: wrap; background: #fff; border: 1px solid #e5e7eb; border-radius: 6px; margin-top: 12px; }
+    .stat-bar > div { flex: 1; min-width: 150px; padding: 9px 14px; text-align: center; border-right: 1px solid #f1f5f9; font-size: 0.85rem; }
+    .stat-bar > div:last-child { border-right: none; }
+    .stat-bar .stat-num { font-weight: 700; font-size: 1rem; }
 </style>
 
 <div class="container-fluid">
     <!-- 筛选 -->
     <div class="filter-row">
-        <form method="GET" action="{{ url_for('business_projects.project_eo.eo_list') }}" class="row g-2 align-items-end">
+        <form method="GET" action="{{ url_for('business_projects.project_eo.eo_list') }}" class="row g-1 align-items-end">
             <div class="col-auto">
                 <select class="form-select" name="status">
                     <option value="">业务状态</option>
@@ -83,20 +89,20 @@
                 </select>
             </div>
             <div class="col-auto">
-                <input type="date" class="form-control" name="date_from" value="{{ current_filters.date_from or '' }}" title="EO 日期 起" style="width: 140px;">
+                <input type="date" class="form-control" name="date_from" value="{{ current_filters.date_from or '' }}" title="EO 日期 起" style="width: 122px;">
             </div>
             <div class="col-auto d-flex align-items-center">~</div>
             <div class="col-auto">
-                <input type="date" class="form-control" name="date_to" value="{{ current_filters.date_to or '' }}" title="EO 日期 止" style="width: 140px;">
+                <input type="date" class="form-control" name="date_to" value="{{ current_filters.date_to or '' }}" title="EO 日期 止" style="width: 122px;">
             </div>
             <div class="col-auto">
-                <input type="text" class="form-control" name="keyword" placeholder="搜索..." value="{{ current_filters.keyword or '' }}" style="width: 150px;">
+                <input type="text" class="form-control" name="keyword" placeholder="搜索..." value="{{ current_filters.keyword or '' }}" style="width: 100px;">
             </div>
             <div class="col-auto">
                 <button type="submit" class="btn btn-primary"><i class="fas fa-search"></i></button>
                 <a href="{{ url_for('business_projects.project_eo.eo_list') }}" class="btn btn-secondary"><i class="fas fa-undo"></i></a>
             </div>
-            {% with start_date = current_filters.date_from, end_date = current_filters.date_to %}
+            {% with start_date = current_filters.date_from, end_date = current_filters.date_to, presets_inline = true %}
             {% include "finance/ledger/_period_presets.html" %}
             {% endwith %}
         </form>
@@ -128,7 +134,6 @@
                     <th>匹配状态</th>
                     <th>匹配详情</th>
                     <th>匹配操作</th>
-                    <th>Actions</th>
                 </tr>
             </thead>
             <tbody>
@@ -218,30 +223,39 @@
                             <span class="text-muted">-</span>
                         {% endif %}
                     </td>
-                    <td>
-                        <div class="btn-group btn-group-sm">
-                            <a href="{{ url_for('business_projects.project_eo.eo_detail', eo_id=eo.id) }}"
-                               class="btn btn-outline-primary btn-sm" title="查看">
-                                <i class="fas fa-eye"></i>
-                            </a>
-                            {% if eo.status == 'confirmed' and not eo.is_paid %}
-                            <a href="{{ url_for('business_projects.project_eo.batch_pay') }}?keyword={{ eo.eo_number }}"
-                               class="btn btn-outline-success btn-sm" title="付款">
-                                <i class="fas fa-dollar-sign"></i>
-                            </a>
-                            {% elif eo.is_paid %}
-                            <button type="button" class="btn btn-outline-warning btn-sm"
-                                    onclick="cancelPayment({{ eo.id }}, '{{ eo.eo_number }}')" title="取消付款">
-                                <i class="fas fa-undo"></i>
-                            </button>
-                            {% endif %}
-                        </div>
-                    </td>
                 </tr>
                 {% endfor %}
             </tbody>
         </table>
     </div>
+
+    <!-- 筛选结果统计：所有页合计，每个币种一行 -->
+    {% for t in totals %}
+    <div class="stat-bar">
+        <div title="筛选结果的全部成本，不含已作废">
+            <i class="fas fa-file-invoice-dollar" style="color: #667eea;"></i> 成本合计
+            <span class="stat-num">{{ t.currency }} {{ "{:,.2f}".format(t.cost) }}</span>
+        </div>
+        <div title="已付款 EO 的成本">
+            <i class="fas fa-check-circle" style="color: #10b981;"></i> 已付款
+            <span class="stat-num" style="color: #10b981;">{{ "{:,.2f}".format(t.paid) }}</span>
+        </div>
+        <div title="未付款 EO 的成本">
+            <i class="fas fa-exclamation-circle" style="color: #ef4444;"></i> 未付款
+            <span class="stat-num" style="color: #ef4444;">{{ "{:,.2f}".format(t.cost - t.paid) }}</span>
+        </div>
+        <div>
+            <i class="fas fa-list-ol" style="color: #f59e0b;"></i> 数量
+            <span class="stat-num">{{ t.count }}</span>
+        </div>
+        {% if t.void_count %}
+        <div class="text-muted" title="不计入成本合计">
+            <i class="fas fa-ban"></i> 已作废 {{ t.void_count }} 张
+            <span class="stat-num">{{ "{:,.2f}".format(t.void_cost) }}</span>
+        </div>
+        {% endif %}
+    </div>
+    {% endfor %}
 
     <!-- 分页 -->
     {% if pagination and pagination.pages > 1 %}
@@ -307,31 +321,6 @@ document.addEventListener('DOMContentLoaded', function() {
         filterSuppliers();
     }
 });
-
-function cancelPayment(eoId, eoNumber) {
-    if(!confirm(`确定要取消 ${eoNumber} 的付款吗？\n\n取消后：\n- EO状态将恢复为"已确认"\n- 付款信息将被清除\n- 如使用了预付账款，余额将恢复`)) {
-        return;
-    }
-    fetch(`/projects/eo/${eoId}/cancel_payment`, {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'X-CSRFToken': '{{ csrf_token() }}'
-        }
-    })
-    .then(r => r.json())
-    .then(d => {
-        if(d.success) {
-            alert('付款已取消');
-            location.reload();
-        } else {
-            alert(d.message || '取消失败');
-        }
-    })
-    .catch(err => {
-        alert('请求失败: ' + err);
-    });
-}
 
 function exportToExcel() {
     // 获取当前筛选参数

@@ -2076,8 +2076,18 @@ def eo_list():
         # 获取供应商类型列表
         supplier_types = BusinessType.query.filter_by(is_active=True).order_by(BusinessType.sort_order).all()
         
-        # 计算筛选结果数量
-        filtered_count = pagination.total if any([supplier_type, status, supplier_id, external_system, date_range, date_from, date_to, min_amount, max_amount, keyword, has_invoice, match_status, payment_status]) else None
+        # 筛选结果统计（含所有页），按币种分开；作废的不算成本，单独列出
+        eo_currency = func.coalesce(ProjectRef.currency, 'SGD')
+        cost = func.coalesce(ProjectRef.cost_price, 0)
+        is_void = ProjectEO.status == 'void'
+        totals = query.order_by(None).with_entities(
+            eo_currency.label('currency'),
+            func.sum(db.case((is_void, 0), else_=1)).label('count'),
+            func.sum(db.case((is_void, 0), else_=cost)).label('cost'),
+            func.sum(db.case((db.and_(~is_void, ProjectEO.is_paid == True), cost), else_=0)).label('paid'),
+            func.sum(db.case((is_void, 1), else_=0)).label('void_count'),
+            func.sum(db.case((is_void, cost), else_=0)).label('void_cost'),
+        ).group_by(eo_currency).order_by(eo_currency).all()
 
         from App_new.finance.routes.ledger_routes import period_presets_context
         return render_template('business/projects/project_eo/eo_list.html',
@@ -2086,7 +2096,7 @@ def eo_list():
                              pagination=pagination,
                              suppliers=suppliers,
                              supplier_types=supplier_types,
-                             filtered_count=filtered_count,
+                             totals=totals,
                              current_filters={
                                  'supplier_type': supplier_type,
                                  'status': status,
