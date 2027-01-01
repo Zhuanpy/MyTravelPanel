@@ -1,6 +1,6 @@
 {% set endpoint = page_endpoint|default('ocbc_routes.ocbc_bank') %}
 {% macro page_url(p) -%}
-{{ url_for(endpoint, page=p, month=filters.month, start_date=filters.start_date, end_date=filters.end_date, type=filters.type, owner=filters.owner, ref=filters.ref, match_status=filters.match_status, operation_status=filters.operation_status, sort=filters.sort, partial='table') }}
+{{ url_for(endpoint, page=p, month=filters.month, start_date=filters.start_date, end_date=filters.end_date, type=filters.type, owner=filters.owner, ref=filters.ref, match_status=filters.match_status, match_category=filters.match_category, account_name=filters.account_name, amount_min=filters.amount_min, amount_max=filters.amount_max, operation_status=filters.operation_status, sort=filters.sort, partial='table') }}
 {%- endmacro %}
 
 <!-- 表格头部控制区域 -->
@@ -131,6 +131,9 @@
                             {% elif first_match.match_type == 'other_income' and t.matched_other_income %}
                                 {% set income = t.matched_other_income %}
                                 <a href="{{ url_for('ledger_routes.other_income_list', start_date=income.income_date, end_date=income.income_date) }}" target="_blank" class="text-success" title="其他收入: {{ income.description }}">{{ income.income_number }}</a>
+                            {% elif first_match.match_type == 'operating_expense' and t.matched_expense %}
+                                {% set expense = t.matched_expense %}
+                                <a href="{{ url_for('ledger_routes.operating_expense_detail', expense_id=expense.id) }}" target="_blank" class="text-danger" title="费用: {{ expense.description }}">{{ expense.expense_number }}</a>
                             {% elif t.accounting_ref %}
                                 <small class="text-muted" title="{{ t.accounting_ref }}">{{ t.accounting_ref }}</small>
                             {% else %}
@@ -226,6 +229,9 @@
                                 <span class="badge bg-secondary">还款</span>
                             {% elif first_match.match_type == 'other_income' %}
                                 <span class="badge bg-success">其他收入</span>
+                            {% elif first_match.match_type == 'operating_expense' %}
+                                {% set expense = t.matched_expense %}
+                                <span class="badge bg-dark">{{ '手续费' if expense and expense.expense_account.code == '6600' else '运营' }}</span>
                             {% else %}
                                 <span class="badge bg-secondary">其他</span>
                             {% endif %}

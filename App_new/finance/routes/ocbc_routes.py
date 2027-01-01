@@ -8,6 +8,9 @@ from App_new.finance.models.bank_keywords import BankStatementKeyword
 from App_new.business.projects.models.receipt import ProjectReceipt
 from App_new.business.projects.models.eo import ProjectEO
 from App_new.finance.models.bank_transaction_match import BankTransactionMatch
+from App_new.finance.models.chart_of_account import ChartOfAccount
+from App_new.finance.models.operating_expense import OperatingExpense
+from App_new.finance.services import bank_charge
 from App_new.business.projects.models.supplier_payment import SupplierPayment
 from App_new.business.projects.models.supplier_prepayment import SupplierPrepayment
 import os
@@ -238,7 +241,19 @@ def ocbc_bank():
                     )
                 )
             )
-        elif category in ['payment', 'prepayment', 'loan_borrow', 'loan_repay', 'other_income']:
+        elif category == 'bank_charge':
+            # 银行手续费：科目是 6600 的运营费用
+            transactions_query = transactions_query.filter(
+                BankTransaction.id.in_(
+                    db.session.query(BankTransactionMatch.transaction_id).join(
+                        OperatingExpense, OperatingExpense.id == BankTransactionMatch.match_id
+                    ).join(ChartOfAccount, ChartOfAccount.id == OperatingExpense.expense_account_id).filter(
+                        BankTransactionMatch.match_type == 'operating_expense',
+                        ChartOfAccount.code == bank_charge.CHARGE_ACCOUNT
+                    )
+                )
+            )
+        elif category in ['payment', 'prepayment', 'loan_borrow', 'loan_repay', 'other_income', 'operating_expense']:
             # 其他类型：仅通过BankTransactionMatch
             transactions_query = transactions_query.filter(
                 BankTransaction.id.in_(
@@ -372,6 +387,7 @@ def ocbc_bank():
 
     return render_template('finance/statement/UnifiedBank.html',
                          bank_name='OCBC',
+                         pending_charge_count=bank_charge.pending_query().count(),
                          transactions=transactions,
                          pagination=pagination,
                          filters=filters,

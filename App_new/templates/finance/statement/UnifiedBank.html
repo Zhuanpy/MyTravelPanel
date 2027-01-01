@@ -211,6 +211,11 @@
                 <a href="{{ url_for('reconciliation.bank_eo_compare', bank_name=bank_name, account_name=filters.account_name or '') }}" class="btn btn-outline-secondary btn-sm" style="border-color: #6f42c1; color: #6f42c1;">
                     <i class="fas fa-file-invoice-dollar"></i> 支出对比
                 </a>
+                {% if pending_charge_count %}
+                <button type="button" class="btn btn-dark btn-sm" id="bankChargeBtn" title="把银行手续费记入 6600 Bank Charges 并关联流水">
+                    <i class="fas fa-receipt"></i> 手续费入账 ({{ pending_charge_count }})
+                </button>
+                {% endif %}
             </div>
         </div>
         <div class="card-body">
@@ -372,6 +377,8 @@
                             <option value="loan_borrow" {% if filters.match_category=='loan_borrow' %}selected{% endif %}>借款</option>
                             <option value="loan_repay" {% if filters.match_category=='loan_repay' %}selected{% endif %}>还款</option>
                             <option value="other_income" {% if filters.match_category=='other_income' %}selected{% endif %}>其他收入</option>
+                            {% if bank_name == 'OCBC' %}<option value="bank_charge" {% if filters.match_category=='bank_charge' %}selected{% endif %}>银行手续费</option>{% endif %}
+                            <option value="operating_expense" {% if filters.match_category=='operating_expense' %}selected{% endif %}>运营费用</option>
                         </select>
                     </div>
                     <div class="fi">
@@ -670,6 +677,8 @@ document.addEventListener('DOMContentLoaded', function() {
                         });
                     }
                     
+                    if (result.bank_charge_message) message += `\n\n银行手续费:\n${result.bank_charge_message}`;
+
                     alert(message);
                     location.reload();
                 } else {
@@ -1321,6 +1330,10 @@ document.addEventListener('DOMContentLoaded', function() {
                 })();
             }
 
+            else if (e.target && e.target.closest('#bankChargeBtn')) {
+                recordBankCharges(e.target.closest('#bankChargeBtn'));
+            }
+
             // 记为其他收入：有对应记录就关联，没有就新增并关联
             else if (e.target && e.target.closest('.other-income-btn')) {
                 linkOtherIncome(e.target.closest('.other-income-btn'));
@@ -1347,6 +1360,27 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         });
         
+        async function recordBankCharges(button) {
+            const url = "{{ url_for('reconciliation.record_bank_charges') }}";
+            button.disabled = true;
+            try {
+                const info = await fetch(url).then(r => r.json());
+                if (!info.success) { alert(info.message); return; }
+                const lines = info.items.map(i => `${i.date}   ${i.amount}`).join('\n');
+                if (!info.items.length || !confirm(`以下手续费将记入 6600 Bank Charges 并关联流水：\n\n${lines}\n\n确定入账？`)) return;
+                const result = await fetch(url, {
+                    method: 'POST', headers: { 'X-CSRFToken': '{{ csrf_token() }}' }
+                }).then(r => r.json());
+                alert(result.message);
+                if (result.success) location.reload();
+            } catch (error) {
+                console.error('手续费入账错误:', error);
+                alert('操作失败，请刷新页面确认状态后再试');
+            } finally {
+                button.disabled = false;
+            }
+        }
+
         async function linkOtherIncome(button) {
             const url = "{{ url_for('reconciliation.link_other_income') }}";
             const post = body => fetch(url, {

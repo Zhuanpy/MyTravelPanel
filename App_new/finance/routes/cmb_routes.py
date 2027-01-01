@@ -225,7 +225,7 @@ def cmb_bank():
                     )
                 )
             )
-        elif category in ['payment', 'prepayment', 'loan_borrow', 'loan_repay', 'other_income']:
+        elif category in ['payment', 'prepayment', 'loan_borrow', 'loan_repay', 'other_income', 'operating_expense']:
             # 其他类型：仅通过BankTransactionMatch
             transactions_query = transactions_query.filter(
                 BankTransaction.id.in_(

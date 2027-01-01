@@ -1014,6 +1014,30 @@ def link_other_income():
         return jsonify({'success': False, 'message': f'关联失败: {e}'}), 500
 
 
+@reconciliation_bp.route('/api/bank-charges', methods=['GET', 'POST'])
+@login_required
+@staff_only
+def record_bank_charges():
+    """OCBC 银行手续费：GET 列出待入账的，POST 全部入账并关联"""
+    from App_new.finance.services import bank_charge
+
+    try:
+        if request.method == 'GET':
+            return jsonify({'success': True, 'items': [
+                {'date': t.transaction_date.isoformat(), 'amount': f'{t.amount:,.2f}'}
+                for t in bank_charge.pending_query()]})
+        result = bank_charge.record_all(current_user.email)
+        db.session.commit()
+        return jsonify({'success': True, 'message': bank_charge.summary(result) or '没有待入账的手续费'})
+    except ValueError as e:
+        db.session.rollback()
+        return jsonify({'success': False, 'message': str(e)})
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f'银行手续费入账失败: {e}')
+        return jsonify({'success': False, 'message': f'入账失败: {e}'}), 500
+
+
 @reconciliation_bp.route('/api/unmatch', methods=['POST'])
 @csrf.exempt
 @login_required

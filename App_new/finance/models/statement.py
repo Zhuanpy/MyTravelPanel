@@ -197,6 +197,16 @@ class BankTransaction(db.Model):
                  BankTransactionMatch.match_type == 'other_income').first()
 
     @property
+    def matched_expense(self):
+        """获取通过BankTransactionMatch匹配的运营费用单"""
+        from App_new.finance.models.bank_transaction_match import BankTransactionMatch
+        from App_new.finance.models.operating_expense import OperatingExpense
+        return OperatingExpense.query.join(
+            BankTransactionMatch, BankTransactionMatch.match_id == OperatingExpense.id
+        ).filter(BankTransactionMatch.transaction_id == self.id,
+                 BankTransactionMatch.match_type == 'operating_expense').first()
+
+    @property
     def matched_prepayment(self):
         """获取通过BankTransactionMatch匹配的预付款记录"""
         from App_new.finance.models.bank_transaction_match import BankTransactionMatch
