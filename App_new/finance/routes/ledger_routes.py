@@ -917,6 +917,22 @@ def _profit_loss_detail_link(item, start, end):
     return _account_ledger_url(item['id'], start, end), '查看分类账'
 
 
+def _balance_sheet_detail_link(item, year_start, as_of):
+    """资产负债表科目点进去的业务页面，返回 (地址, 提示文字)；没有专门页面的进分类账
+
+    业务页面显示的是现在的状态，不是截止日当天的，提示里要说明。
+    """
+    code = item['code']
+    if code == '1100':
+        return url_for('business_projects.project_invoice.invoice_list', payment_status='outstanding',
+                       end_date=as_of.isoformat()), '查看截止日前开票、现在仍未结清的发票'
+    if code == '1201':
+        return url_for('business_projects.project_prepayment.list_prepayments'), '查看预付款记录（现在的余额）'
+    if code == '2400':
+        return url_for('ledger_routes.shareholder_loan_list'), '查看股东借款（现在的余额）'
+    return _account_ledger_url(item['id'], year_start, as_of), '查看分类账'
+
+
 @ledger_blue.route('/reports/profit-loss')
 @login_required
 @staff_only
@@ -1260,6 +1276,7 @@ def report_balance_sheet():
 
             if balance != 0:
                 items.append({
+                    'id': row.id,
                     'code': row.code,
                     'name': row.name,
                     'name_cn': row.name_cn,
@@ -1324,6 +1341,7 @@ def report_balance_sheet():
         ytd_item = next((i for i in asset_items_ytd if i['code'] == code), None)
         if ytd_item:
             asset_items.append({
+                'id': ytd_item['id'],
                 'code': code,
                 'name': ytd_item['name'],
                 'name_cn': ytd_item['name_cn'],
@@ -1347,6 +1365,7 @@ def report_balance_sheet():
         ytd_item = next((i for i in liability_items_ytd if i['code'] == code), None)
         if ytd_item:
             liability_items.append({
+                'id': ytd_item['id'],
                 'code': code,
                 'name': ytd_item['name'],
                 'name_cn': ytd_item['name_cn'],
@@ -1370,6 +1389,7 @@ def report_balance_sheet():
         ytd_item = next((i for i in equity_items_ytd if i['code'] == code), None)
         if ytd_item:
             capital_items.append({
+                'id': ytd_item['id'],
                 'code': code,
                 'name': ytd_item['name'],
                 'name_cn': ytd_item['name_cn'],
@@ -1416,7 +1436,23 @@ def report_balance_sheet():
     # 资产期末余额应该等于负债+权益期末余额
     is_balanced = abs(total_assets_ytd - total_liab_capital_ytd) < Decimal('0.01')
 
+    # 点科目进业务页面，点金额进分类账：当期看本月净额，年累计看期末余额
+    for item in asset_items + liability_items + capital_items:
+        item['detail_url'], item['detail_label'] = _balance_sheet_detail_link(item, year_start, as_of_dt)
+        item['ledger_url'] = _account_ledger_url(item['id'], current_month_start, as_of_dt)
+        item['ledger_ytd_url'] = _account_ledger_url(item['id'], year_start, as_of_dt)
+
+    def profit_loss_url(period_start):
+        return url_for('ledger_routes.report_profit_loss',
+                       start_date=period_start.isoformat(), end_date=as_of_dt.isoformat())
+
+    retained_account = ChartOfAccount.get_by_code(retained_code)
+
     return render_template('finance/ledger/report_balance_sheet.html',
+                           net_income_current_url=profit_loss_url(current_month_start),
+                           net_income_ytd_url=profit_loss_url(year_start),
+                           retained_url=_account_ledger_url(retained_account.id, year_start, as_of_dt)
+                           if retained_account else None,
                            generated_at=datetime.now(),
                            company_name=company_name,
                            # Assets
