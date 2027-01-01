@@ -2143,6 +2143,7 @@ def _query_other_incomes():
 def other_income_list():
     """其他收入：银行返现、利息、佣金等和订单无关的收入"""
     from App_new.finance.services import other_income as service
+    from App_new.finance.services.other_income_matching import linked_transactions
 
     incomes, start_date, end_date = _query_other_incomes()
     return render_template(
@@ -2150,6 +2151,7 @@ def other_income_list():
         total=sum((i.amount for i in incomes if i.status == 'posted'), Decimal('0')),
         income_accounts=service.account_options(service.INCOME_ACCOUNTS),
         bank_accounts=service.account_options(service.BANK_ACCOUNTS),
+        linked=linked_transactions([i.id for i in incomes]),
         open_from=service.current_fiscal_year_start(), today=date.today())
 
 
@@ -2205,6 +2207,22 @@ def other_income_add():
     def action(user):
         created = service.create(data.get('rows') or [], user, data.get('allow_duplicate') is True)
         return f'已入账 {len(created)} 笔，共 {sum(i.amount for i in created):.2f}'
+    return _other_income_action(action)
+
+
+@ledger_blue.route('/other-income/link-bank', methods=['POST'])
+@login_required
+@staff_only
+def other_income_link_bank():
+    """把未关联的其他收入按同日期、同金额关联到银行流水"""
+    from App_new.finance.services.other_income_matching import link_all
+
+    def action(user):
+        linked, skipped = link_all(user)
+        message = f'已关联 {linked} 笔'
+        if skipped:
+            message += f'；{len(skipped)} 笔没有找到唯一对应的流水：{"、".join(skipped[:10])}'
+        return message
     return _other_income_action(action)
 
 

@@ -128,6 +128,9 @@
                                 <a href="{{ url_for('ledger_routes.shareholder_loan_list') }}" target="_blank" class="text-primary" title="借款: {{ t.accounting_ref or '' }}">{{ t.accounting_ref or '借款' }}</a>
                             {% elif first_match.match_type == 'loan_repay' %}
                                 <a href="{{ url_for('ledger_routes.shareholder_loan_list') }}" target="_blank" class="text-secondary" title="还款: {{ t.accounting_ref or '' }}">{{ t.accounting_ref or '还款' }}</a>
+                            {% elif first_match.match_type == 'other_income' and t.matched_other_income %}
+                                {% set income = t.matched_other_income %}
+                                <a href="{{ url_for('ledger_routes.other_income_list', start_date=income.income_date, end_date=income.income_date) }}" target="_blank" class="text-success" title="其他收入: {{ income.description }}">{{ income.income_number }}</a>
                             {% elif t.accounting_ref %}
                                 <small class="text-muted" title="{{ t.accounting_ref }}">{{ t.accounting_ref }}</small>
                             {% else %}
@@ -221,6 +224,8 @@
                                 <span class="badge bg-primary">借款</span>
                             {% elif first_match.match_type == 'loan_repay' %}
                                 <span class="badge bg-secondary">还款</span>
+                            {% elif first_match.match_type == 'other_income' %}
+                                <span class="badge bg-success">其他收入</span>
                             {% else %}
                                 <span class="badge bg-secondary">其他</span>
                             {% endif %}
@@ -230,6 +235,12 @@
                     {% endif %}
                 </td>
                 <td style="white-space: nowrap;">
+                    {% if t.transaction_type == 'credit' and not t.is_reconciled and not t.matched_receipt_id and not t.eo_id and t.reconciliation_status != 'matched' %}
+                        <button class="btn btn-outline-success btn-sm other-income-btn float-end ms-1"
+                                data-tx-id="{{ t.id }}" title="记为其他收入（返现、利息等，不是客户付款）">
+                            <i class="fas fa-coins"></i>
+                        </button>
+                    {% endif %}
                     {% if not t.is_confirmed %}
                         <div class="d-flex align-items-center gap-1">
                             <input type="checkbox" class="transaction-checkbox" data-tx-id="{{ t.id }}" title="选择此交易">

@@ -187,6 +187,16 @@ class BankTransaction(db.Model):
         return None
 
     @property
+    def matched_other_income(self):
+        """获取通过BankTransactionMatch匹配的其他收入"""
+        from App_new.finance.models.bank_transaction_match import BankTransactionMatch
+        from App_new.finance.models.other_income import OtherIncome
+        return OtherIncome.query.join(
+            BankTransactionMatch, BankTransactionMatch.match_id == OtherIncome.id
+        ).filter(BankTransactionMatch.transaction_id == self.id,
+                 BankTransactionMatch.match_type == 'other_income').first()
+
+    @property
     def matched_prepayment(self):
         """获取通过BankTransactionMatch匹配的预付款记录"""
         from App_new.finance.models.bank_transaction_match import BankTransactionMatch

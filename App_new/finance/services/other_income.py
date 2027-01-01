@@ -10,6 +10,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from App_new.exts import db
+from App_new.finance.models.bank_transaction_match import BankTransactionMatch
 from App_new.finance.models.chart_of_account import ChartOfAccount
 from App_new.finance.models.journal_entry import JournalEntry, JournalEntryLine
 from App_new.finance.models.other_income import OtherIncome
@@ -75,6 +76,10 @@ def _ensure_unique(fields, exclude_id=None):
         raise DuplicateIncome(f"{fields['income_date']} 已经有一笔 {fields['amount']:.2f}（{same.income_number}）")
 
 
+def _is_linked(income):
+    return BankTransactionMatch.query.filter_by(match_type='other_income', match_id=income.id).first() is not None
+
+
 def _post(income, user):
     entry = JournalEntry(
         entry_number=JournalEntry._generate_entry_number(), entry_date=income.income_date,
@@ -132,6 +137,8 @@ def update(income_id, raw, user, allow_duplicate=False):
     changed = {k for k, v in fields.items() if getattr(income, k) != v}
     if not changed:
         return income
+    if changed & {'income_date', 'amount', 'bank_account_id'} and _is_linked(income):
+        raise ValueError(f'{income.income_number} 已关联银行流水，要改日期、金额或账户，请先在银行流水页解除匹配')
     # 付款方不进分录，只改它时不用重记
     repost = changed != {'payer_name'}
     if repost:
@@ -146,6 +153,8 @@ def update(income_id, raw, user, allow_duplicate=False):
 
 def cancel(income_id, user):
     income = _get_posted(income_id)
+    if _is_linked(income):
+        raise ValueError(f'{income.income_number} 已关联银行流水，请先在银行流水页解除匹配再作废')
     _reverse(income, user)
     income.status = 'cancelled'
     income.updated_by = user

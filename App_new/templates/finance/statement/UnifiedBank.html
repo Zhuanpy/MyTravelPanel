@@ -371,6 +371,7 @@
                             <option value="prepayment" {% if filters.match_category=='prepayment' %}selected{% endif %}>预付</option>
                             <option value="loan_borrow" {% if filters.match_category=='loan_borrow' %}selected{% endif %}>借款</option>
                             <option value="loan_repay" {% if filters.match_category=='loan_repay' %}selected{% endif %}>还款</option>
+                            <option value="other_income" {% if filters.match_category=='other_income' %}selected{% endif %}>其他收入</option>
                         </select>
                     </div>
                     <div class="fi">
@@ -1320,6 +1321,11 @@ document.addEventListener('DOMContentLoaded', function() {
                 })();
             }
 
+            // 记为其他收入：有对应记录就关联，没有就新增并关联
+            else if (e.target && e.target.closest('.other-income-btn')) {
+                linkOtherIncome(e.target.closest('.other-income-btn'));
+            }
+
             // 重置选择按钮
             else if (e.target && e.target.id === 'clearSelectionBtn') {
                 document.querySelectorAll('.transaction-checkbox').forEach(cb => cb.checked = false);
@@ -1341,6 +1347,46 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         });
         
+        async function linkOtherIncome(button) {
+            const url = "{{ url_for('reconciliation.link_other_income') }}";
+            const post = body => fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token() }}' },
+                body: JSON.stringify({ transaction_id: parseInt(button.dataset.txId), ...body })
+            }).then(r => r.json());
+
+            button.disabled = true;
+            try {
+                const info = await fetch(`${url}?transaction_id=${button.dataset.txId}`).then(r => r.json());
+                if (!info.success) { alert(info.message); return; }
+
+                const head = `${info.date}  ${info.amount}`;
+                let result;
+                if (info.income) {
+                    const i = info.income;
+                    if (!confirm(`${head}\n\n找到对应的其他收入：\n${i.number}  ${i.date}  ${i.description}\n\n关联这两笔？`)) return;
+                    result = await post({ income_id: i.id });
+                } else if (!info.can_create) {
+                    alert(`${head}\n\n没有找到对应的其他收入。这笔在以前财年，不能在这里新增，请先问会计师。`);
+                    return;
+                } else {
+                    const description = prompt(`${head}\n\n还没有对应的其他收入，将新增一笔并入账（4900）。\n客户付款请不要用这个功能。\n\n描述：`, info.description);
+                    if (description === null) return;
+                    result = await post({ description });
+                    if (result.needs_confirm && confirm(`${result.message}\n\n可能是重复录入，仍要新增吗？`)) {
+                        result = await post({ description, allow_duplicate: true });
+                    } else if (result.needs_confirm) return;
+                }
+                if (!result.success) { alert(result.message); return; }
+                if (window.refreshTableOnly) window.refreshTableOnly();
+            } catch (error) {
+                console.error('关联其他收入错误:', error);
+                alert('操作失败，请刷新页面确认状态后再试');
+            } finally {
+                button.disabled = false;
+            }
+        }
+
         // 使用事件委托处理复选框变化和输入字段自动保存
         document.addEventListener('change', function(e) {
             if (e.target && (e.target.classList.contains('transaction-checkbox') || e.target.classList.contains('locked-checkbox'))) {

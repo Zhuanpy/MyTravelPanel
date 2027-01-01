@@ -9,6 +9,9 @@
     <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('ledger_routes.other_income_export', start_date=start_date, end_date=end_date) }}">
         <i class="fas fa-file-excel"></i> 导出 Excel
     </a>
+    <button type="button" class="btn btn-outline-success btn-sm" onclick="linkBank()" title="按同一天、同金额关联 OCBC/UOB 流水，不影响账">
+        <i class="fas fa-link"></i> 一键关联银行流水
+    </button>
     <button type="button" class="btn btn-success btn-sm" onclick="openForm()"><i class="fas fa-plus"></i> 新增收入</button>
 </div>
 {% endblock %}
@@ -59,7 +62,7 @@
 
 <div class="oi-box">
     <table class="oi-table">
-        <thead><tr><th>编号</th><th>到账日期</th><th>科目</th><th>描述</th><th>付款方</th><th>到账账户</th><th class="num">金额</th><th>分录</th><th></th></tr></thead>
+        <thead><tr><th>编号</th><th>到账日期</th><th>科目</th><th>描述</th><th>付款方</th><th>到账账户</th><th class="num">金额</th><th>银行流水</th><th>分录</th><th></th></tr></thead>
         <tbody>
             {% for i in incomes %}
             <tr class="{{ 'off' if i.status != 'posted' }}">
@@ -70,6 +73,12 @@
                 <td>{{ i.payer_name or '-' }}</td>
                 <td>{{ i.bank_account.code }}</td>
                 <td class="num">{{ "{:,.2f}".format(i.amount) }}</td>
+                <td style="white-space: nowrap;">
+                    {% set tx = linked.get(i.id) %}
+                    {% if tx %}
+                    <a href="{{ url_for('uob_routes.uob_bank' if tx.statement.bank_name == 'UOB' else 'ocbc_routes.ocbc_bank', start_date=tx.transaction_date, end_date=tx.transaction_date, amount_min=tx.amount, amount_max=tx.amount) }}" target="_blank"><i class="fas fa-link"></i> {{ tx.statement.bank_name }} {{ tx.transaction_date }}</a>
+                    {% elif i.status == 'posted' and i.bank_account.code == '1002' %}<span class="text-muted">未关联</span>{% else %}-{% endif %}
+                </td>
                 <td>{% if i.journal_entry_id %}<a href="{{ url_for('ledger_routes.journal_entry_detail', entry_id=i.journal_entry_id) }}">{{ i.journal_entry.entry_number }}</a>{% endif %}</td>
                 <td style="white-space: nowrap; text-decoration: none;">
                     {% if i.status != 'posted' %}已作废
@@ -83,10 +92,10 @@
                 </td>
             </tr>
             {% else %}
-            <tr><td colspan="9" class="text-center text-muted py-4">还没有记录，点右上角「新增收入」</td></tr>
+            <tr><td colspan="10" class="text-center text-muted py-4">还没有记录，点右上角「新增收入」</td></tr>
             {% endfor %}
         </tbody>
-        <tfoot><tr><td colspan="6">合计（不含已作废）</td><td class="num">{{ "{:,.2f}".format(total) }}</td><td colspan="2"></td></tr></tfoot>
+        <tfoot><tr><td colspan="6">合计（不含已作废）</td><td class="num">{{ "{:,.2f}".format(total) }}</td><td colspan="3"></td></tr></tfoot>
     </table>
 </div>
 
@@ -185,6 +194,10 @@ document.getElementById('incomeForm').addEventListener('submit', async event => 
                { rows: [...incomeRows.children].map(rowData) });
     button.disabled = false;
 });
+
+function linkBank() {
+    if (confirm('把所有未关联的收入，按同一天、同金额关联到银行流水？')) send(`${BASE_URL}/link-bank`, {});
+}
 
 function cancelIncome(id, number) {
     if (confirm(`作废 ${number}？会冲销对应的分录。`)) send(`${BASE_URL}/${id}/cancel`, {});

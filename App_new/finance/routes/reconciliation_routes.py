@@ -952,12 +952,66 @@ def quick_match_by_ref():
                 'loan_number': loan.loan_number
             })
 
-        return jsonify({'success': False, 'message': f'未找到匹配的收据、EO、付款单、预付款单或借款: {ref}'})
+        # 尝试匹配其他收入
+        if ref.startswith('OI-'):
+            from App_new.finance.services.other_income_matching import link_existing
+            try:
+                link_existing(transaction_id, current_user_name, income_number=ref)
+            except ValueError as e:
+                db.session.rollback()
+                return jsonify({'success': False, 'message': str(e)})
+            db.session.commit()
+            return jsonify({'success': True, 'message': f'已匹配其他收入 {ref}', 'match_type': 'other_income'})
+
+        return jsonify({'success': False, 'message': f'未找到匹配的收据、EO、付款单、预付款单、借款或其他收入: {ref}'})
 
     except Exception as e:
         db.session.rollback()
         logger.error(f"快速匹配失败: {str(e)}")
         return jsonify({'success': False, 'message': f'匹配失败: {str(e)}'})
+
+
+@reconciliation_bp.route('/api/other-income', methods=['GET', 'POST'])
+@login_required
+@staff_only
+def link_other_income():
+    """银行流水关联其他收入
+
+    GET  查这笔流水有没有对应的其他收入
+    POST 带 income_id 关联已有的；带 description 新增一笔并关联
+    """
+    from App_new.finance.services import other_income_matching as matching
+    from App_new.finance.services.other_income import DuplicateIncome
+
+    try:
+        if request.method == 'GET':
+            tx, income, can_create = matching.suggest(request.args.get('transaction_id', type=int))
+            return jsonify({
+                'success': True, 'date': tx.transaction_date.isoformat(), 'amount': f'{tx.amount:,.2f}',
+                'description': matching.default_description(tx), 'can_create': can_create,
+                'income': income and {'id': income.id, 'number': income.income_number,
+                                      'date': income.income_date.isoformat(), 'description': income.description},
+            })
+
+        data = request.get_json(silent=True) or {}
+        if data.get('income_id'):
+            income = matching.link_existing(data.get('transaction_id'), current_user.email, income_id=data['income_id'])
+        else:
+            income = matching.create_from_transaction(
+                data.get('transaction_id'), data.get('description'), current_user.email,
+                data.get('allow_duplicate') is True)
+        db.session.commit()
+        return jsonify({'success': True, 'message': f'已关联 {income.income_number}'})
+    except DuplicateIncome as e:
+        db.session.rollback()
+        return jsonify({'success': False, 'needs_confirm': True, 'message': str(e)})
+    except ValueError as e:
+        db.session.rollback()
+        return jsonify({'success': False, 'message': str(e)})
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f'关联其他收入失败: {e}')
+        return jsonify({'success': False, 'message': f'关联失败: {e}'}), 500
 
 
 @reconciliation_bp.route('/api/unmatch', methods=['POST'])
@@ -3547,6 +3601,13 @@ def get_matches():
                     item['target_number'] = expense.expense_number
                     item['target_amount'] = float(expense.amount)
                     item['target_date'] = expense.cash_date.isoformat()
+            elif m.match_type == 'other_income':
+                from App_new.finance.models.other_income import OtherIncome
+                income = OtherIncome.query.get(m.match_id)
+                if income:
+                    item['target_number'] = income.income_number
+                    item['target_amount'] = float(income.amount)
+                    item['target_date'] = income.income_date.isoformat()
             elif m.match_type == 'receipt':
                 receipt = ProjectReceipt.query.get(m.match_id)
                 if receipt:
