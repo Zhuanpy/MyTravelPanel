@@ -5,9 +5,14 @@
 {% block page_title %}年底提成计提 FY{{ end.year }}{% endblock %}
 
 {% block page_actions %}
+<div style="display: flex; gap: 8px;">
 <a class="ca-btn" href="{{ url_for('ledger_routes.commission_accrual_export', id=accrual.id if accrual else None) }}">
     <i class="fas fa-file-excel"></i> 导出明细
 </a>
+<a class="ca-btn" href="{{ url_for('statement_routes.performance_settlement') }}">
+    <i class="fas fa-arrow-left"></i> 返回员工业绩结算
+</a>
+</div>
 {% endblock %}
 
 {% block extra_css %}
