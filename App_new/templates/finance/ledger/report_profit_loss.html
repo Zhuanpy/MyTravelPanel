@@ -6,7 +6,22 @@
 
 {% block extra_css %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/finance_report.css') }}">
+<style>
+    .pnl-link { color: inherit; text-decoration: none; }
+    .pnl-link:hover { color: #0d6efd; text-decoration: underline; }
+    @media screen { .account-code .pnl-link { color: #0d6efd; } }
+</style>
 {% endblock %}
+
+{# 科目行：点科目进业务明细页，点金额进该科目的分类账（合计与金额一致）#}
+{% macro account_row(item) %}
+                <tr class="{% if item.level == 1 %}parent-row{% else %}child-row{% endif %}">
+                    <td class="account-code"><a class="pnl-link" href="{{ item.detail_url }}" title="{{ item.detail_label }}">{{ item.code }}</a></td>
+                    <td class="account-name"><a class="pnl-link" href="{{ item.detail_url }}" title="{{ item.detail_label }}">{{ item.name }}{% if item.name_cn %} ({{ item.name_cn }}){% endif %}</a></td>
+                    <td class="amount-cell"><a class="pnl-link" href="{{ item.ledger_url }}" title="查看本期分类账">{{ '{:,.2f}'.format(item.current_period|float) }}</a></td>
+                    <td class="amount-cell"><a class="pnl-link" href="{{ item.ledger_ytd_url }}" title="查看年累计分类账">{{ '{:,.2f}'.format(item.year_to_date|float) }}</a></td>
+                </tr>
+{% endmacro %}
 
 {% block content %}
 <div class="report-container">
@@ -62,12 +77,7 @@
                     <td colspan="4">REVENUE 收入</td>
                 </tr>
                 {% for item in revenue_items %}
-                <tr class="{% if item.level == 1 %}parent-row{% else %}child-row{% endif %}">
-                    <td class="account-code">{{ item.code }}</td>
-                    <td class="account-name">{{ item.name }}{% if item.name_cn %} ({{ item.name_cn }}){% endif %}</td>
-                    <td class="amount-cell">{{ '{:,.2f}'.format(item.current_period|float) }}</td>
-                    <td class="amount-cell">{{ '{:,.2f}'.format(item.year_to_date|float) }}</td>
-                </tr>
+                {{ account_row(item) }}
                 {% else %}
                 <tr>
                     <td></td>
@@ -91,12 +101,7 @@
                     <td colspan="4">COST OF SALES 销售成本</td>
                 </tr>
                 {% for item in cos_items %}
-                <tr class="{% if item.level == 1 %}parent-row{% else %}child-row{% endif %}">
-                    <td class="account-code">{{ item.code }}</td>
-                    <td class="account-name">{{ item.name }}{% if item.name_cn %} ({{ item.name_cn }}){% endif %}</td>
-                    <td class="amount-cell">{{ '{:,.2f}'.format(item.current_period|float) }}</td>
-                    <td class="amount-cell">{{ '{:,.2f}'.format(item.year_to_date|float) }}</td>
-                </tr>
+                {{ account_row(item) }}
                 {% else %}
                 <tr>
                     <td></td>
@@ -128,12 +133,7 @@
                     <td colspan="4">COSTS AND EXPENSES 费用</td>
                 </tr>
                 {% for item in expenses_items %}
-                <tr class="{% if item.level == 1 %}parent-row{% else %}child-row{% endif %}">
-                    <td class="account-code">{{ item.code }}</td>
-                    <td class="account-name">{{ item.name }}{% if item.name_cn %} ({{ item.name_cn }}){% endif %}</td>
-                    <td class="amount-cell">{{ '{:,.2f}'.format(item.current_period|float) }}</td>
-                    <td class="amount-cell">{{ '{:,.2f}'.format(item.year_to_date|float) }}</td>
-                </tr>
+                {{ account_row(item) }}
                 {% else %}
                 <tr>
                     <td></td>
@@ -165,12 +165,7 @@
                     <td colspan="4">TAXATION 税务</td>
                 </tr>
                 {% for item in tax_items %}
-                <tr class="{% if item.level == 1 %}parent-row{% else %}child-row{% endif %}">
-                    <td class="account-code">{{ item.code }}</td>
-                    <td class="account-name">{{ item.name }}{% if item.name_cn %} ({{ item.name_cn }}){% endif %}</td>
-                    <td class="amount-cell">{{ '{:,.2f}'.format(item.current_period|float) }}</td>
-                    <td class="amount-cell">{{ '{:,.2f}'.format(item.year_to_date|float) }}</td>
-                </tr>
+                {{ account_row(item) }}
                 {% else %}
                 <tr>
                     <td></td>

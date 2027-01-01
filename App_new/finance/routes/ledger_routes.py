@@ -829,6 +829,33 @@ def report_trial_balance():
                            end_date=end_date)
 
 
+def _account_ledger_url(account_id, start, end):
+    """某科目在指定期间的分类账地址"""
+    return url_for('ledger_routes.report_ledger', account_id=account_id,
+                   start_date=start.isoformat(), end_date=end.isoformat())
+
+
+def _profit_loss_detail_link(item, start, end):
+    """损益表科目点进去的业务明细页，返回 (地址, 提示文字)；没有专门页面的进分类账"""
+    start_date, end_date = start.isoformat(), end.isoformat()
+    code = item['code']
+    if code == '4100':
+        return url_for('business_projects.project_invoice.invoice_list',
+                       start_date=start_date, end_date=end_date), '查看发票列表'
+    if code == '5100':
+        return url_for('business_projects.project_eo.eo_list',
+                       date_from=start_date, date_to=end_date), '查看 EO 列表'
+    if code == '4900':
+        return url_for('ledger_routes.other_income_list',
+                       start_date=start_date, end_date=end_date), '查看其他收入'
+    if code == '7000':
+        # 计提页只显示上个财年，看别的期间时进分类账才对得上
+        from App_new.finance.services.commission_accrual import last_fiscal_year
+        if (start, end) == tuple(last_fiscal_year()):
+            return url_for('ledger_routes.commission_accrual'), '查看年底提成计提'
+    return _account_ledger_url(item['id'], start, end), '查看分类账'
+
+
 @ledger_blue.route('/reports/profit-loss')
 @login_required
 @staff_only
@@ -973,6 +1000,7 @@ def report_profit_loss():
             ytd = ytd_map.get(item['code'], Decimal('0'))
             if item['amount'] == 0 and ytd == 0:
                 continue
+            detail_url, detail_label = _profit_loss_detail_link(item, start_dt, end_dt)
             merged.append({
                 'code': item['code'],
                 'name': item['name'],
@@ -981,6 +1009,10 @@ def report_profit_loss():
                 'is_parent': item['is_parent'],
                 'current_period': item['amount'],
                 'year_to_date': ytd,
+                'detail_url': detail_url,
+                'detail_label': detail_label,
+                'ledger_url': _account_ledger_url(item['id'], start_dt, end_dt),
+                'ledger_ytd_url': _account_ledger_url(item['id'], year_start, end_dt),
             })
         return merged
 
