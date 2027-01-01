@@ -4,13 +4,33 @@
 
 {% block page_title %}结算单列表{% endblock %}
 
+{% block page_actions %}
+<a class="back-link" href="{{ url_for('statement_routes.performance_settlement') }}">
+    <i class="fas fa-arrow-left"></i> 返回业绩结算
+</a>
+{% endblock %}
+
 {% block extra_css %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/finance_common.css') }}">
 <style>
+    /* 整页限宽居中，和结算单详情页一致 */
+    main > nav,
+    main > .border-bottom,
     .data-container {
-        max-width: 95%;
+        max-width: 1180px;
+        margin-left: auto !important;
+        margin-right: auto !important;
+    }
+
+    main > .border-bottom h1 {
+        font-size: 20px;
+        white-space: nowrap;
+        margin: 0;
+    }
+
+    .data-container {
         width: 100%;
-        margin: 20px auto;
+        margin: 16px 0;
         padding: 20px;
         background-color: #ffffff;
         border-radius: 8px;
@@ -22,14 +42,14 @@
         justify-content: space-between;
         align-items: center;
         gap: 12px;
-        margin-bottom: 20px;
+        margin-bottom: 14px;
     }
 
     .back-link {
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        padding: 7px 14px;
+        padding: 5px 11px;
         font-size: 13px;
         color: #4a5566;
         background: #fff;
@@ -53,11 +73,13 @@
     }
 
     .search-bar input {
-        padding: 8px 12px;
-        border: 1px solid #ddd;
-        border-radius: 6px;
-        font-size: 14px;
-        width: 300px;
+        height: 32px !important;
+        min-height: 0 !important;
+        padding: 3px 10px !important;
+        border: 1px solid #d3dae3 !important;
+        border-radius: 6px !important;
+        font-size: 13px !important;
+        width: 260px;
     }
 
     /* 搜索/重置一个是 button 一个是 a，统一成同一套盒模型，否则高度和图标间距对不齐 */
@@ -66,36 +88,54 @@
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        padding: 8px 16px;
-        border: none;
+        height: 32px;
+        padding: 0 12px;
+        border: 1px solid #d3dae3;
         border-radius: 6px;
         cursor: pointer;
-        font-size: 14px;
-        line-height: 1.4;
+        font-size: 13px;
         text-decoration: none;
     }
 
-    .btn-search { background-color: #2E7D32; color: white; }
-    .btn-reset { background-color: #6c757d; color: white; }
+    .btn-search { background: #f3f9f4; border-color: #bcdcc0 !important; color: #1b5e20; }
+    .btn-reset { background: #fff; color: #4a5566; }
 
     .data-table {
         width: 100%;
         border-collapse: collapse;
+        font-size: 13px;
     }
 
+    .data-table td:last-child { white-space: normal; }
+    /* 给底部操作条留位置，最后几行不会被挡住 */
+    .data-container { margin-bottom: 80px !important; }
+
     .data-table th {
-        background-color: #2E7D32;
-        color: white;
-        padding: 12px;
+        background-color: #f1f8f2;
+        color: #1b5e20;
+        padding: 8px 10px;
+        border-bottom: 2px solid #2E7D32;
         text-align: left;
         font-weight: 600;
         white-space: nowrap;
     }
 
     .data-table td {
-        padding: 12px;
+        padding: 7px 10px;
+        white-space: nowrap;
         border-bottom: 1px solid #e9ecef;
     }
+
+    .data-table th.num,
+    .data-table td.num {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+    }
+
+    /* 数字列后面紧跟文字列时拉开一点，免得粘在一起 */
+    .data-table .num + :not(.num) { padding-left: 24px; }
+
+    .table-scroll { overflow-x: auto; }
 
     .data-table tr:hover {
         background-color: #f8f9fa;
@@ -175,6 +215,86 @@
         border-color: #2E7D32;
     }
 
+    .check-col { width: 36px; text-align: center !important; }
+    .check-col input { width: 16px; height: 16px; cursor: pointer; vertical-align: middle; }
+
+    /* 勾选后才出现的操作条，固定在屏幕底部，不用翻到表尾 */
+    .bulk-bar {
+        position: fixed;
+        bottom: 20px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 1000;
+        max-width: calc(100vw - 32px);
+        box-shadow: 0 6px 24px rgba(0, 0, 0, .18);
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 10px 14px;
+        background: #f1f8f2;
+        border: 1px solid #c5e1c8;
+        border-radius: 6px;
+        font-size: 14px;
+    }
+
+    .bulk-bar[hidden], .payout-mask[hidden], .payout-old[hidden] { display: none; }
+    .bulk-bar .spacer { flex: 1; }
+
+    .bulk-btn {
+        padding: 7px 14px;
+        border: 1px solid #d3dae3;
+        border-radius: 6px;
+        background: #fff;
+        font-size: 13px;
+        cursor: pointer;
+    }
+
+    .bulk-btn.primary { background: #2E7D32; border-color: #2E7D32; color: #fff; }
+    .bulk-btn:disabled { opacity: .6; cursor: default; }
+
+    .payout-mask {
+        position: fixed;
+        inset: 0;
+        background: rgba(15, 23, 42, .45);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 1080;
+    }
+
+    .payout-card {
+        background: #fff;
+        border-radius: 10px;
+        padding: 22px 24px;
+        width: 440px;
+        max-width: calc(100vw - 32px);
+        max-height: calc(100vh - 32px);
+        overflow-y: auto;
+        font-size: 13px;
+    }
+
+    .payout-card h4 { margin: 0 0 8px; font-size: 17px; }
+    .payout-card .field { display: block; margin: 12px 0 5px; font-weight: 500; }
+    .payout-card input[type="date"], .payout-card textarea {
+        width: 100%;
+        padding: 7px 9px;
+        border: 1px solid #d3dae3;
+        border-radius: 5px;
+        box-sizing: border-box;
+    }
+
+    .payout-old {
+        margin-top: 14px;
+        padding: 10px 12px;
+        background: #fdf6e8;
+        border: 1px solid #eddcb5;
+        border-radius: 6px;
+    }
+
+    .payout-old label { display: block; margin-top: 6px; cursor: pointer; }
+    .payout-warn { margin-top: 12px; color: #c0392b; }
+    .payout-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+
     .empty-state {
         text-align: center;
         padding: 60px 20px;
@@ -185,31 +305,28 @@
 
 {% block content %}
 <div class="data-container">
-    {# 标题由 base 的 page_title 统一渲染，这里不再重复一个 h1。
-       返回入口并到搜索行右侧，省掉一整行。 #}
     <div class="toolbar">
     <form method="GET" class="search-bar">
         <input type="text" name="search" value="{{ search or '' }}" placeholder="搜索结算单号或结算人...">
         <button type="submit" class="btn-search"><i class="fas fa-search"></i> 搜索</button>
         <a href="{{ url_for('statement_routes.settlement_batch_list') }}" class="btn-reset"><i class="fas fa-undo"></i> 重置</a>
     </form>
-        <a class="back-link" href="{{ url_for('statement_routes.performance_settlement') }}">
-            <i class="fas fa-arrow-left"></i> 返回业绩结算
-        </a>
     </div>
 
     {% if batches %}
+    <div class="table-scroll">
     <table class="data-table">
         <thead>
             <tr>
+                <th class="check-col"><input type="checkbox" id="checkAll" title="全选本页未结算"></th>
                 <th>结算单号</th>
                 <th>日期</th>
                 <th>结算人</th>
-                <th>项目数</th>
-                <th>总利润</th>
-                <th>员工利润</th>
-                <th>销售利润</th>
-                <th>公司利润</th>
+                <th class="num">项目数</th>
+                <th class="num">总利润</th>
+                <th class="num">员工利润</th>
+                <th class="num">销售利润</th>
+                <th class="num">公司利润</th>
                 <th>状态</th>
                 <th>公司结算</th>
                 <th>备注</th>
@@ -217,7 +334,18 @@
         </thead>
         <tbody>
             {% for batch in batches %}
+            {% set commission = batch.total_operator_profit + batch.total_sales_profit %}
+            {% set progress = payout_progress.get(batch.id) %}
             <tr>
+                <td class="check-col">
+                    {# 只有已确认且未结算的才能勾 #}
+                    {% if batch.status == 'confirmed' and not batch.is_paid_out %}
+                    <input type="checkbox" class="batch-check" value="{{ batch.id }}" autocomplete="off"
+                           data-number="{{ batch.batch_number }}" data-commission="{{ '%.2f'|format(progress.unpaid if progress else commission) }}"
+                           data-expense="{{ 1 if progress else 0 }}"
+                           data-suspect="{{ 1 if batch.total_profit != 0 and commission == 0 else 0 }}">
+                    {% endif %}
+                </td>
                 <td>
                     <a href="{{ url_for('statement_routes.settlement_batch_detail', batch_id=batch.id) }}" class="batch-link">
                         {{ batch.batch_number }}
@@ -225,11 +353,11 @@
                 </td>
                 <td>{{ batch.settlement_date.strftime('%Y-%m-%d %H:%M') if batch.settlement_date else '-' }}</td>
                 <td>{{ batch.settled_by }}</td>
-                <td>{{ batch.project_count }}</td>
-                <td>{{ "%.2f"|format(batch.total_profit) }}</td>
-                <td>{{ "%.2f"|format(batch.total_operator_profit) }}</td>
-                <td>{{ "%.2f"|format(batch.total_sales_profit) }}</td>
-                <td>{{ "%.2f"|format(batch.total_company_profit) }}</td>
+                <td class="num">{{ batch.project_count }}</td>
+                <td class="num">{{ "%.2f"|format(batch.total_profit) }}</td>
+                <td class="num">{{ "%.2f"|format(batch.total_operator_profit) }}</td>
+                <td class="num">{{ "%.2f"|format(batch.total_sales_profit) }}</td>
+                <td class="num">{{ "%.2f"|format(batch.total_company_profit) }}</td>
                 <td>
                     {% if batch.status == 'confirmed' %}
                         <span class="badge-confirmed">已确认</span>
@@ -245,6 +373,8 @@
                         <span class="badge-payout paid" title="{{ batch.payout_by or '' }}">
                             已结算{% if batch.payout_date %} {{ batch.payout_date.strftime('%Y-%m-%d') }}{% endif %}
                         </span>
+                    {% elif progress and progress.started %}
+                        <span class="badge-payout pending">部分已结算 {{ progress.paid }}/{{ progress.total }}</span>
                     {% else %}
                         <span class="badge-payout pending">未结算</span>
                     {% endif %}
@@ -254,6 +384,41 @@
             {% endfor %}
         </tbody>
     </table>
+    </div>
+
+    <div class="bulk-bar" id="bulkBar" hidden>
+        <span>已选 <b id="bulkCount">0</b> 张，员工提成共 <b id="bulkTotal">0.00</b></span>
+        <span class="spacer"></span>
+        <button type="button" class="bulk-btn" onclick="clearChecks()">取消选择</button>
+        <button type="button" class="bulk-btn primary" onclick="openBulkDialog()">
+            <i class="fas fa-money-check"></i> 标记公司已结算
+        </button>
+    </div>
+
+    <div id="bulkDialog" class="payout-mask" hidden>
+        <div class="payout-card">
+            <h4>标记公司已结算</h4>
+            <div id="bulkSummary"></div>
+            <label class="field" for="bulkDate">结算日期</label>
+            <input type="date" id="bulkDate">
+            <div class="muted">实际把钱发给员工的日期，所有勾选的结算单都用这一天</div>
+            <label class="field" for="bulkRemarks">备注</label>
+            <textarea id="bulkRemarks" rows="2" placeholder="选填"></textarea>
+
+            {# 旧结算单没有费用单：必须自己选，避免重复记账或漏记 #}
+            <div class="payout-old" id="bulkOld" hidden>
+                <div id="bulkOldText"></div>
+                <label><input type="radio" name="bulkExpense" value="0"> 只做标记，不记账（提成以前已经记过账）</label>
+                <label><input type="radio" name="bulkExpense" value="1"> 生成费用单并记账（科目 7000；要用 7100 请到该结算单里单独标记）</label>
+            </div>
+            <div class="payout-warn" id="bulkWarn"></div>
+
+            <div class="payout-buttons">
+                <button type="button" class="bulk-btn" onclick="closeBulkDialog()">取消</button>
+                <button type="button" class="bulk-btn primary" id="bulkSubmit" onclick="submitBulk()">确认已结算</button>
+            </div>
+        </div>
+    </div>
 
     {% if pagination.pages > 1 %}
     <div class="pagination-container">
@@ -284,4 +449,95 @@
     </div>
     {% endif %}
 </div>
+{% endblock %}
+
+{% block extra_js %}
+{% if batches %}
+<script>
+// 本财年第一天：更早的付款不能自动记账
+const FISCAL_START = '{{ fiscal_start }}';
+const el = id => document.getElementById(id);
+const allChecks = () => [...document.querySelectorAll('.batch-check')];
+const selected = () => allChecks().filter(c => c.checked);
+
+function refreshBulk() {
+    const rows = selected();
+    el('bulkBar').hidden = rows.length === 0;
+    el('bulkCount').textContent = rows.length;
+    el('bulkTotal').textContent = rows.reduce((sum, c) => sum + Number(c.dataset.commission), 0).toFixed(2);
+    el('checkAll').checked = rows.length > 0 && rows.length === allChecks().length;
+    el('checkAll').indeterminate = rows.length > 0 && rows.length < allChecks().length;
+}
+
+function clearChecks() {
+    allChecks().forEach(c => { c.checked = false; });
+    refreshBulk();
+}
+
+// 付款日期在以前财年时，旧结算单只能做标记
+function syncBulkDate() {
+    const tooOld = !!el('bulkDate').value && el('bulkDate').value < FISCAL_START;
+    const create = document.querySelector('input[name="bulkExpense"][value="1"]');
+    create.disabled = tooOld;
+    if (tooOld) create.checked = false;
+}
+
+function openBulkDialog() {
+    const rows = selected();
+    const numbers = list => list.map(c => c.dataset.number).join('、');
+    const old = rows.filter(c => c.dataset.expense === '0');
+    const suspect = rows.filter(c => c.dataset.suspect === '1');
+    el('bulkSummary').textContent = `${rows.length} 张，员工提成共 ${el('bulkTotal').textContent}：${numbers(rows)}`;
+    el('bulkDate').value = new Date().toLocaleDateString('sv');
+    el('bulkRemarks').value = '';
+    document.querySelectorAll('input[name="bulkExpense"]').forEach(r => { r.checked = false; });
+    el('bulkOld').hidden = old.length === 0;
+    el('bulkOldText').textContent = `以下 ${old.length} 张没有提成费用单，请选择：${numbers(old)}`;
+    el('bulkWarn').textContent = suspect.length
+        ? `注意：${numbers(suspect)} 有利润但提成是 0，可能没算分成，建议先核对再标记` : '';
+    syncBulkDate();
+    el('bulkDialog').hidden = false;
+}
+
+function closeBulkDialog() {
+    el('bulkDialog').hidden = true;
+}
+
+async function submitBulk() {
+    if (!el('bulkDate').value) { alert('请选择结算日期'); return; }
+    const choice = document.querySelector('input[name="bulkExpense"]:checked');
+    if (!el('bulkOld').hidden && !choice) { alert('请选择没有费用单的结算单要不要记账'); return; }
+    const btn = el('bulkSubmit');
+    btn.disabled = true;
+    try {
+        const response = await fetch('{{ url_for("statement_routes.settlement_batch_bulk_payout") }}', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                batch_ids: selected().map(c => c.value),
+                payout_date: el('bulkDate').value,
+                remarks: el('bulkRemarks').value,
+                create_expense: !el('bulkOld').hidden && choice.value === '1'
+            })
+        });
+        const data = await response.json();
+        alert(data.message);
+        if (data.success) { location.reload(); return; }
+    } catch (error) {
+        alert('操作失败，请刷新页面确认状态后再试');
+    }
+    btn.disabled = false;
+}
+
+allChecks().forEach(c => c.addEventListener('change', refreshBulk));
+el('checkAll').disabled = allChecks().length === 0;
+el('checkAll').addEventListener('change', function () {
+    allChecks().forEach(c => { c.checked = this.checked; });
+    refreshBulk();
+});
+el('bulkDate').addEventListener('change', syncBulkDate);
+el('bulkDialog').addEventListener('click', function (e) { if (e.target === this) closeBulkDialog(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeBulkDialog(); });
+</script>
+{% endif %}
 {% endblock %}

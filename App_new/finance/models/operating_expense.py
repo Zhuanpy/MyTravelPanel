@@ -49,6 +49,9 @@ class OperatingExpense(db.Model):
     # 实际付款日期：待支付的为空；加这一列之前的已付款记录也为空，按费用日期算
     paid_date = db.Column(db.Date, nullable=True, comment='实际付款日期')
 
+    # 分次付款时已付的金额；一次付清或历史数据为空，统一用 paid_total 读
+    paid_amount = db.Column(db.Numeric(12, 2), nullable=True, comment='分次付款已付金额')
+
     # 来源结算单：提成自动生成的费用单才有值
     settlement_batch_id = db.Column(db.Integer, db.ForeignKey('settlement_batches.id'), nullable=True,
                                     index=True, comment='来源结算单ID')
@@ -87,6 +90,18 @@ class OperatingExpense(db.Model):
     @cash_date.expression
     def cash_date(cls):
         return db.func.coalesce(cls.paid_date, cls.expense_date)
+
+    @property
+    def paid_total(self):
+        """实际已付金额"""
+        if self.status == 'paid':
+            return self.amount
+        return (self.paid_amount or Decimal('0')) if self.status == 'confirmed' else Decimal('0')
+
+    @property
+    def unpaid_amount(self):
+        """还没付的金额"""
+        return self.amount - self.paid_total
 
     def __repr__(self):
         return f'<OperatingExpense {self.expense_number}: {self.amount} {self.currency}>'

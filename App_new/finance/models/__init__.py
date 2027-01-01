@@ -17,6 +17,9 @@ from .operating_expense import OperatingExpense
 # 结算单模型
 from .settlement_batch import SettlementBatch
 
+# 年底提成计提
+from .commission_accrual import CommissionAccrual, CommissionAccrualLine
+
 __all__ = [
     # 收款相关模型
     # 对账相关模型
@@ -33,4 +36,7 @@ __all__ = [
     'OperatingExpense',
     # 结算单
     'SettlementBatch',
+    # 年底提成计提
+    'CommissionAccrual',
+    'CommissionAccrualLine',
 ]

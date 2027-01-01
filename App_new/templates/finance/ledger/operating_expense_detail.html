@@ -131,8 +131,15 @@
             <button type="button" class="btn btn-success" onclick="payExpense()">
                 <i class="fas fa-money-check"></i> Pay 付款
             </button>
+            {% if not expense.paid_total %}
             <button type="button" class="btn btn-danger" onclick="cancelExpense()">
                 <i class="fas fa-times"></i> Cancel 取消
+            </button>
+            {% endif %}
+            {% endif %}
+            {% if payments and not expense.settlement_batch_id %}
+            <button type="button" class="btn btn-outline-secondary" onclick="unpayExpense()">
+                <i class="fas fa-rotate-left"></i> Undo Payment 撤回付款
             </button>
             {% endif %}
         </div>
@@ -194,8 +201,20 @@
             </div>
             <div class="info-row">
                 <div class="info-label">Paid Date 付款日期:</div>
-                <div class="info-value">{{ expense.cash_date.strftime('%Y-%m-%d') if expense.status == 'paid' and expense.cash_date else '-' }}</div>
+                <div class="info-value">{{ expense.cash_date.strftime('%Y-%m-%d') if expense.paid_total and expense.cash_date else '-' }}</div>
             </div>
+            {% if payments %}
+            <div class="info-row">
+                <div class="info-label">Payments 付款记录:</div>
+                <div class="info-value">
+                    {% for p in payments %}
+                    <div>{{ p.entry_date.strftime('%Y-%m-%d') }}　{{ "%.2f"|format(p.total_amount) }}
+                        <a href="{{ url_for('ledger_routes.journal_entry_detail', entry_id=p.id) }}">{{ p.entry_number }}</a></div>
+                    {% endfor %}
+                    {% if expense.unpaid_amount %}<div class="text-danger">Unpaid 未付 {{ "%.2f"|format(expense.unpaid_amount) }}</div>{% endif %}
+                </div>
+            </div>
+            {% endif %}
             <div class="info-row">
                 <div class="info-label">Payment Reference 付款参考号:</div>
                 <div class="info-value">{{ expense.payment_reference or '-' }}</div>
@@ -269,8 +288,17 @@ function confirmExpense(mode) {
 }
 
 function payExpense() {
+    const unpaid = '{{ "%.2f"|format(expense.unpaid_amount) }}';
     const paidDate = prompt('请输入实际付款日期（YYYY-MM-DD）', new Date().toLocaleDateString('sv'));
-    if (paidDate) postExpense('{{ url_for("ledger_routes.operating_expense_pay", expense_id=expense.id) }}', {paid_date: paidDate.trim()});
+    if (!paidDate) return;
+    const amount = prompt(`本次付款金额（未付 ${unpaid}，分几次转账就登记几次）`, unpaid);
+    if (amount) postExpense('{{ url_for("ledger_routes.operating_expense_pay", expense_id=expense.id) }}', {paid_date: paidDate.trim(), amount: amount.trim()});
+}
+
+function unpayExpense() {
+    if (confirm('撤回这张费用单的全部付款？会冲销付款分录，变回待支付。')) {
+        postExpense('{{ url_for("ledger_routes.operating_expense_unpay", expense_id=expense.id) }}', {});
+    }
 }
 
 function postExpense(url, body) {

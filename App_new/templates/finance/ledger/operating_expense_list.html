@@ -200,6 +200,9 @@
                         <span class="status-badge status-{{ expense.status }}">
                             {{ expense.status_display }}
                         </span>
+                        {% if expense.status == 'confirmed' and expense.paid_total %}
+                        <div class="text-muted small">已付 {{ '%.2f'|format(expense.paid_total) }}</div>
+                        {% endif %}
                     </td>
                     <td>
                         <div class="btn-group btn-group-sm">
@@ -222,7 +225,7 @@
                             </button>
                             {% elif expense.status == 'confirmed' and not expense.settlement_batch_id %}
                             <button type="button" class="btn btn-outline-success"
-                                    onclick="payExpense({{ expense.id }})" title="Pay 付款">
+                                    onclick="payExpense({{ expense.id }}, '{{ '%.2f'|format(expense.unpaid_amount) }}')" title="Pay 付款">
                                 <i class="fas fa-money-check"></i>
                             </button>
                             {% endif %}
@@ -251,9 +254,11 @@ function confirmExpense(id, mode) {
     if (confirm(tip)) postExpense(`/ledger/operating-expenses/${id}/confirm`, {mode: mode});
 }
 
-function payExpense(id) {
+function payExpense(id, unpaid) {
     const paidDate = prompt('请输入实际付款日期（YYYY-MM-DD）', new Date().toLocaleDateString('sv'));
-    if (paidDate) postExpense(`/ledger/operating-expenses/${id}/pay`, {paid_date: paidDate.trim()});
+    if (!paidDate) return;
+    const amount = prompt(`本次付款金额（未付 ${unpaid}，分几次转账就登记几次）`, unpaid);
+    if (amount) postExpense(`/ledger/operating-expenses/${id}/pay`, {paid_date: paidDate.trim(), amount: amount.trim()});
 }
 
 function postExpense(url, body) {

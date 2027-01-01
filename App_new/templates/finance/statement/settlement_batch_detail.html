@@ -13,30 +13,6 @@
         <span>项目数 <b>{{ batch.project_count }}</b></span>
     </div>
     {% if batch.status == 'confirmed' %}
-    {# 公司结算 = 分成有没有发到员工手上，和「已确认」是两回事 #}
-    {% if batch.is_paid_out %}
-    <span class="badge-payout paid"
-          title="操作人 {{ batch.payout_by or '-' }}{% if batch.payout_remarks %}&#10;备注：{{ batch.payout_remarks }}{% endif %}">
-        <i class="fas fa-check"></i> 公司已结算
-        {% if batch.payout_date %}{{ batch.payout_date.strftime('%Y-%m-%d') }}{% endif %}
-    </span>
-    <button class="action-btn" onclick="openPayoutDialog('update')">
-        <i class="fas fa-pen"></i> 编辑
-    </button>
-    <button class="action-btn" onclick="setPayout('unpay')">
-        <i class="fas fa-rotate-left"></i> 撤回结算标记
-    </button>
-    {# 分成已发放，撤销结算单会让账和实际付款对不上：按钮直接不给，
-       真要撤先撤回上面的结算标记 #}
-    {% else %}
-    <span class="badge-payout pending"><i class="fas fa-hourglass-half"></i> 公司未结算</span>
-    <button class="action-btn primary" onclick="openPayoutDialog('pay')">
-        <i class="fas fa-money-check"></i> 标记公司已结算
-    </button>
-    <button class="action-btn danger" onclick="cancelBatch()">
-        <i class="fas fa-undo"></i> 撤销结算
-    </button>
-    {% endif %}
     <span class="badge-confirmed">已确认</span>
     {% else %}
     <span class="badge-cancelled">已撤销</span>
@@ -57,10 +33,24 @@
 {% block extra_css %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/finance_common.css') }}">
 <style>
+    /* 整页限宽居中：标题和正文同宽，宽屏上表格不会被拉得太开 */
+    main > nav,
+    main > .border-bottom,
     .data-container {
-        max-width: 95%;
+        max-width: 1180px;
+        margin-left: auto !important;
+        margin-right: auto !important;
+    }
+
+    main > .border-bottom h1 {
+        font-size: 20px;
+        white-space: nowrap;
+        margin: 0 16px 0 0;
+    }
+
+    .data-container {
         width: 100%;
-        margin: 20px auto;
+        margin: 16px 0;
         padding: 20px;
         background-color: #ffffff;
         border-radius: 8px;
@@ -68,17 +58,19 @@
     }
 
 
-    /* 标题行右侧：元信息 + 撤销 + 状态 + 返回，全部一行排布 */
+    /* 标题行右侧两行：上面元信息，下面状态和按钮 */
     .batch-actions {
         display: flex;
         align-items: center;
         justify-content: flex-end;
         flex-wrap: wrap;
-        gap: 8px 14px;
+        gap: 8px;
     }
 
     /* 元信息（日期/结算人/项目数）不值得占卡片，压成一段小字 */
     .batch-meta {
+        flex: 0 0 100%;
+        justify-content: flex-end;
         display: flex;
         flex-wrap: wrap;
         align-items: center;
@@ -195,7 +187,7 @@
     /* 描边次要样式：原来「返回列表」灰实心、「撤销结算」红实心，
        页面上视觉最重的反而是破坏性操作 */
     .action-btn {
-        padding: 7px 14px;
+        padding: 5px 11px;
         border: 1px solid #d3dae3;
         border-radius: 6px;
         cursor: pointer;
@@ -240,19 +232,21 @@
     .data-table {
         width: 100%;
         border-collapse: collapse;
+        font-size: 13px;
     }
 
     .data-table th {
-        background-color: #2E7D32;
-        color: white;
-        padding: 10px 12px;
+        background-color: #f1f8f2;
+        color: #1b5e20;
+        padding: 8px 10px;
+        border-bottom: 2px solid #2E7D32;
         text-align: left;
         font-weight: 600;
         white-space: nowrap;
     }
 
     .data-table td {
-        padding: 10px 12px;
+        padding: 7px 10px;
         border-bottom: 1px solid #e9ecef;
     }
 
@@ -265,9 +259,9 @@
     }
 
     .data-table tfoot td {
-        background: #f1f8f2;
+        background: #fafbfc;
         font-weight: 700;
-        border-top: 2px solid #2E7D32;
+        border-top: 1px solid #a5cfa9;
         border-bottom: none;
     }
 
@@ -355,16 +349,87 @@
         padding: 5px 2px;
     }
 
-    .staff-table {
-        max-width: 760px;
+    /* 汇总区：左边按人、右边按订单类型，窄屏自动叠成一列 */
+    .summary-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+        gap: 0 28px;
+        align-items: start;
+        margin-bottom: 25px;
     }
 
-    /* 这张表列少、数字位数也接近，左对齐读起来更顺；
-       等宽数字保留，位数仍然对得齐 */
-    .staff-table th.num,
-    .staff-table td.num {
-        width: 150px;
-        text-align: left;
+    .summary-grid > section {
+        min-width: 0;
+        overflow-x: auto;
+    }
+
+    @media (max-width: 1100px) {
+        .summary-grid {
+            grid-template-columns: minmax(0, 1fr);
+            row-gap: 22px;
+        }
+    }
+
+    /* 全局样式给输入框设了较大的高度，这里压回和按钮一致 */
+    .detail-search-input,
+    .detail-search-select,
+    .data-table select {
+        height: 32px !important;
+        min-height: 0 !important;
+        padding-top: 3px !important;
+        padding-bottom: 3px !important;
+        font-size: 13px !important;
+        border: 1px solid #d3dae3 !important;
+        border-radius: 6px !important;
+    }
+
+    /* 数字列后面紧跟文字列时拉开一点，免得粘在一起 */
+    .data-table .num + :not(.num) {
+        padding-left: 28px;
+    }
+
+    .staff-bar {
+        align-items: center;
+        margin-bottom: 10px;
+        border-bottom: 1px solid #e9ecef;
+        padding-bottom: 6px;
+    }
+
+    .staff-bar .section-title {
+        min-width: 0;
+        margin: 0;
+        padding: 0;
+        border: none;
+    }
+
+    .summary-grid .data-table th,
+    .summary-grid .data-table td { padding-left: 8px; padding-right: 8px; }
+    .summary-grid .data-table .payout-col { padding-left: 18px; }
+
+    .staff-actions { display: flex; gap: 8px; }
+    .action-btn:disabled { opacity: .5; cursor: default; }
+    .check-col { width: 30px; text-align: center !important; }
+    .check-col input { width: 15px; height: 15px; cursor: pointer; vertical-align: middle; }
+    .payout-col { white-space: nowrap; }
+    .payout-col .badge-payout { font-size: 12px; padding: 2px 7px; }
+
+    .icon-btn {
+        border: none;
+        background: none;
+        padding: 2px 4px;
+        color: #6c757d;
+        font-size: 12px;
+        cursor: pointer;
+    }
+
+    .icon-btn:hover { color: #1b5e20; }
+
+    .table-scroll {
+        overflow-x: auto;
+    }
+
+    .table-scroll td {
+        white-space: nowrap;
     }
 
     .type-badge {
@@ -399,16 +464,16 @@
     }
 
     .corporate-name-cell {
-        max-width: 100px;
+        max-width: 150px;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
     }
 
     .section-title {
-        font-size: 18px;
+        font-size: 15px;
         color: #333;
-        margin-bottom: 15px;
+        margin-bottom: 10px;
         padding-bottom: 8px;
         border-bottom: 1px solid #e9ecef;
     }
@@ -424,7 +489,43 @@
 {% endblock %}
 
 {% block content %}
+{# 公司结算 = 分成有没有发到员工手上，和「已确认」是两回事。
+   按钮放在员工表上方，勾选哪几个员工就标记哪几个 #}
+{% macro payout_buttons() %}
+{% if batch.status == 'confirmed' %}
+<div class="staff-actions">
+    {% if batch.is_paid_out %}
+    {% if not payout_expenses %}
+    {# 旧结算单只有整张的标记，没有按人的费用单 #}
+    <button type="button" class="action-btn" onclick="openPayoutDialog('update')"
+            title="操作人 {{ batch.payout_by or '-' }}{% if batch.payout_remarks %}&#10;备注：{{ batch.payout_remarks }}{% endif %}">
+        <i class="fas fa-pen"></i> 编辑
+    </button>
+    {% endif %}
+    <button type="button" class="action-btn" onclick="setPayout('unpay')">
+        <i class="fas fa-rotate-left"></i> {{ '全部撤回' if payout_expenses else '撤回结算标记' }}
+    </button>
+    {% else %}
+    <button type="button" class="action-btn primary" id="payButton" onclick="openPayoutDialog('pay')">
+        <i class="fas fa-money-check"></i> 标记公司已结算<span id="payCount"></span>
+    </button>
+    {# 有人已付款时撤销会让账和实际付款对不上，要先撤回 #}
+    {% if payout_label == '未结算' %}
+    <button type="button" class="action-btn danger" onclick="cancelBatch()">
+        <i class="fas fa-undo"></i> 撤销结算
+    </button>
+    {% endif %}
+    {% endif %}
+</div>
+{% endif %}
+{% endmacro %}
 <div class="data-container">
+    {% if not person_rows and batch.status == 'confirmed' %}
+    <div class="section-bar staff-bar">
+        <h3 class="section-title"><i class="fas fa-users"></i> 没有员工提成 <span class="muted">公司{{ payout_label }}</span></h3>
+        {{ payout_buttons() }}
+    </div>
+    {% endif %}
     {% if batch.remarks %}
     <div class="remarks-section">
         <strong>备注：</strong>{{ batch.remarks }}
@@ -433,21 +534,41 @@
 
     <!-- 员工利润分配：按人一行，操作员/业务员分列。
          原先「按人×角色」和「按人合计」两张表在一人身兼两职时数字完全重复 -->
+    {% if person_rows or type_rows %}
+    <div class="summary-grid">
     {% if person_rows %}
-    <h3 class="section-title"><i class="fas fa-users"></i> 员工利润分配</h3>
-    {# 只有 4 列，拉满 1400px 的话姓名和数字隔得太远 #}
-    <table class="data-table staff-table" style="margin-bottom: 25px;">
+    <section>
+    <div class="section-bar staff-bar">
+        <h3 class="section-title"><i class="fas fa-users"></i> 员工利润分配</h3>
+        {{ payout_buttons() }}
+    </div>
+    <table class="data-table">
         <thead>
             <tr>
+                {% if batch.status == 'confirmed' %}
+                <th class="check-col"><input type="checkbox" id="checkAll" title="全选未结算" autocomplete="off"></th>
+                {% endif %}
                 <th>姓名</th>
                 <th class="num">操作员利润</th>
                 <th class="num">销售利润</th>
                 <th class="num">合计</th>
+                {% if batch.status == 'confirmed' %}<th class="payout-col">公司结算</th>{% endif %}
             </tr>
         </thead>
         <tbody>
             {% for r in person_rows %}
+            {% set e = r.expense %}
+            {% set row_paid = (e.status == 'paid') if e else (batch.is_paid_out and not payout_expenses) %}
+            {% set row_date = e.cash_date if e else batch.payout_date %}
             <tr>
+                {% if batch.status == 'confirmed' %}
+                <td class="check-col">
+                    {% if r.total_profit > 0 and not row_paid and (e or not payout_expenses) %}
+                    <input type="checkbox" class="person-check" value="{{ r.user_id }}" checked autocomplete="off"
+                           data-name="{{ r.name }}" data-amount="{{ '%.2f'|format(e.unpaid_amount if e else r.total_profit) }}">
+                    {% endif %}
+                </td>
+                {% endif %}
                 <td style="font-weight: 600;">{{ r.name }}</td>
                 <td class="num">
                     {% if r.operator_projects %}
@@ -464,29 +585,91 @@
                 <td class="num" style="font-weight: 600; color: {% if r.total_profit > 0 %}#2E7D32{% elif r.total_profit < 0 %}#dc3545{% else %}#333{% endif %};">
                     {{ "%.2f"|format(r.total_profit) }}
                 </td>
+                {% if batch.status == 'confirmed' %}
+                <td class="payout-col">
+                    {% if row_paid %}
+                    <span class="badge-payout paid">已结算{% if row_date %} {{ row_date.strftime('%Y-%m-%d') }}{% endif %}</span>
+                    {% if e %}
+                    <button type="button" class="icon-btn" title="修改结算日期"
+                            onclick="openPayoutDialog('update', [{{ r.user_id }}], '{{ row_date.strftime('%Y-%m-%d') }}')"><i class="fas fa-pen"></i></button>
+                    <button type="button" class="icon-btn" title="撤回结算标记"
+                            onclick="setPayout('unpay', [{{ r.user_id }}])"><i class="fas fa-rotate-left"></i></button>
+                    {% endif %}
+                    {% elif e and e.paid_total %}
+                    <span class="badge-payout pending" title="还有 {{ '%.2f'|format(e.unpaid_amount) }} 未付">已付 {{ "%.2f"|format(e.paid_total) }}</span>
+                    <button type="button" class="icon-btn" title="撤回这个员工的全部付款"
+                            onclick="setPayout('unpay', [{{ r.user_id }}])"><i class="fas fa-rotate-left"></i></button>
+                    {% elif r.total_profit > 0 %}
+                    <span class="badge-payout pending">未结算</span>
+                    {% else %}
+                    <span class="muted">无需发放</span>
+                    {% endif %}
+                </td>
+                {% endif %}
             </tr>
             {% endfor %}
         </tbody>
         <tfoot>
             <tr>
+                {% if batch.status == 'confirmed' %}<td></td>{% endif %}
                 <td>员工合计</td>
                 <td class="num"></td>
                 <td class="num"></td>
                 <td class="num" style="color: #2E7D32;">{{ "%.2f"|format(staff_total_profit) }}</td>
+                {% if batch.status == 'confirmed' %}<td></td>{% endif %}
             </tr>
             <tr class="company">
-                <td>公司利润 <span class="muted">（不参与员工分配）</span></td>
-                <td class="num"></td>
-                <td class="num"></td>
+                {% if batch.status == 'confirmed' %}<td></td>{% endif %}
+                <td colspan="3">公司利润 <span class="muted">（不参与员工分配）</span></td>
                 <td class="num">{{ "%.2f"|format(batch.total_company_profit) }}</td>
+                {% if batch.status == 'confirmed' %}<td></td>{% endif %}
             </tr>
         </tfoot>
     </table>
+    </section>
+    {% endif %}
+    {% if type_rows %}
+    <section>
+    <h3 class="section-title"><i class="fas fa-layer-group"></i> 订单类型汇总</h3>
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th>类型</th>
+                <th class="num">项目数</th>
+                <th class="num">盈亏</th>
+                <th class="num">员工提成</th>
+                <th class="num">公司利润</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for r in type_rows %}
+            <tr>
+                <td>{% if r.order_type %}<span class="type-badge">{{ r.order_type }}</span>{% else %}<span class="muted">未分类</span>{% endif %}</td>
+                <td class="num">{{ r.projects }}</td>
+                <td class="num">{{ "%.2f"|format(r.pl) }}</td>
+                <td class="num">{{ "%.2f"|format(r.staff) }}</td>
+                <td class="num">{{ "%.2f"|format(r.company) }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+        <tfoot>
+            <tr>
+                <td>合计</td>
+                <td class="num">{{ project_pagination.total_all }}</td>
+                <td class="num">{{ "%.2f"|format(project_totals.pl) }}</td>
+                <td class="num">{{ "%.2f"|format(project_totals.operator + project_totals.sales) }}</td>
+                <td class="num">{{ "%.2f"|format(project_totals.company) }}</td>
+            </tr>
+        </tfoot>
+    </table>
+    </section>
+    {% endif %}
+    </div>
     {% endif %}
 
     {% if payout_expenses %}
     <h3 class="section-title"><i class="fas fa-receipt"></i> 提成费用单</h3>
-    <table class="data-table staff-table" style="margin-bottom: 25px;">
+    <table class="data-table" style="margin-bottom: 25px;">
         <thead>
             <tr><th>费用单</th><th>姓名</th><th>科目</th><th>状态</th><th>付款日期</th><th class="num">金额</th></tr>
         </thead>
@@ -496,7 +679,7 @@
                 <td><a href="{{ url_for('ledger_routes.operating_expense_detail', expense_id=e.id) }}">{{ e.expense_number }}</a></td>
                 <td>{{ e.payee_name }}</td>
                 <td>
-                    {% if e.status == 'confirmed' %}
+                    {% if e.status == 'confirmed' and not e.paid_total %}
                     {# 付款前可以改科目，董事的份改成 7100 #}
                     <select onchange="changeExpenseAccount({{ e.id }}, this)" data-old="{{ e.expense_account.code }}" style="font-size: 12px;">
                         <option value="7000" {{ 'selected' if e.expense_account.code == '7000' }}>7000 利润提成</option>
@@ -506,7 +689,7 @@
                     {{ e.expense_account.code }} {{ e.expense_account.name_cn or e.expense_account.name }}
                     {% endif %}
                 </td>
-                <td>{{ '待支付' if e.status == 'confirmed' else '已付款' }}</td>
+                <td>{{ '已付款' if e.status == 'paid' else '部分付款' if e.paid_total else '待支付' }}</td>
                 <td>{{ e.paid_date.strftime('%Y-%m-%d') if e.paid_date else '-' }}</td>
                 <td class="num">{{ "%.2f"|format(e.amount) }}</td>
             </tr>
@@ -547,6 +730,7 @@
     </div>
 
     {% if projects %}
+    <div class="table-scroll">
     <table class="data-table">
         <thead>
             <tr>
@@ -610,6 +794,7 @@
             </tr>
         </tfoot>
     </table>
+    </div>
 
     {# 合计行统计的是整张结算单，不随翻页变化 #}
     <div class="table-footer">
@@ -659,9 +844,17 @@
 <div id="payoutDialog" class="payout-mask" hidden>
     <div class="payout-card">
         <h4 id="payoutTitle">标记公司已结算</h4>
+        <p class="payout-hint" id="payoutWho" style="margin-top: -8px;"></p>
         <label class="payout-label" for="payoutDate">结算日期</label>
         <input type="date" id="payoutDate" class="payout-input">
         <p class="payout-hint">实际把钱发给员工的日期，不一定是今天</p>
+
+        {# 只勾一个员工时才能改金额：分几次转账就登记几次 #}
+        <div id="amountSection" hidden>
+            <label class="payout-label" for="payoutAmount">本次付款金额</label>
+            <input type="number" id="payoutAmount" class="payout-input" step="0.01" min="0.01">
+            <p class="payout-hint">分几次转账的，每转一次登记一次，付清后自动变成已结算</p>
+        </div>
 
         <label class="payout-label" for="payoutRemarks">备注</label>
         <textarea id="payoutRemarks" class="payout-input" rows="3"
@@ -673,19 +866,19 @@
                 <input type="checkbox" id="createExpense" checked onchange="toggleExpenseRows()">
                 同时生成运营费用并记账
             </label>
-            <p class="payout-hint" id="expenseHint">借提成费用，贷银行。以前已经发过、记过账的提成请取消勾选</p>
+            <p class="payout-hint" id="expenseHint"></p>
             <div id="expenseRows">
                 {% for r in person_rows %}
                 <div style="display: flex; gap: 8px; align-items: center; font-size: 13px; margin-bottom: 6px;">
                     <span style="flex: 1;">{{ r.name }}</span>
                     <span>{{ "%.2f"|format(r.total_profit) }}</span>
                     {% if r.total_profit > 0 %}
-                    <select class="expense-account" data-user="{{ r.user_id }}" style="font-size: 12px; width: 120px;">
+                    <select class="expense-account" data-user="{{ r.user_id }}" style="font-size: 12px; width: 150px;">
                         <option value="7000">7000 利润提成</option>
                         <option value="7100">7100 董事费用</option>
                     </select>
                     {% else %}
-                    <span class="muted" style="width: 120px;">不生成</span>
+                    <span class="muted" style="width: 150px;">不生成</span>
                     {% endif %}
                 </div>
                 {% endfor %}
@@ -713,6 +906,35 @@ const FISCAL_START = '{{ fiscal_start }}';
 // 已有费用单的结算单，标记时自动付款，不用再选
 const HAS_EXPENSES = {{ 'true' if payout_expenses else 'false' }};
 let payoutAction = 'pay';
+// 本次操作的员工；null 表示整张结算单
+let payoutUsers = null;
+
+const personChecks = () => [...document.querySelectorAll('.person-check')];
+const checkedPersons = () => personChecks().filter(c => c.checked);
+
+function refreshPersons() {
+    const all = personChecks(), picked = checkedPersons();
+    const head = document.getElementById('checkAll');
+    if (head) {
+        head.disabled = all.length === 0;
+        head.checked = all.length > 0 && picked.length === all.length;
+        head.indeterminate = picked.length > 0 && picked.length < all.length;
+    }
+    const btn = document.getElementById('payButton');
+    if (btn) {
+        // 没有人需要发放时（提成全为 0）仍可整张标记
+        btn.disabled = all.length > 0 && picked.length === 0;
+        document.getElementById('payCount').textContent = all.length ? `（${picked.length} 人）` : '';
+    }
+}
+personChecks().forEach(c => c.addEventListener('change', refreshPersons));
+if (document.getElementById('checkAll')) {
+    document.getElementById('checkAll').addEventListener('change', function () {
+        personChecks().forEach(c => { c.checked = this.checked; });
+        refreshPersons();
+    });
+}
+refreshPersons();
 
 function toggleExpenseRows() {
     document.getElementById('expenseRows').hidden = !document.getElementById('createExpense').checked;
@@ -728,24 +950,35 @@ function syncExpenseByDate() {
     box.disabled = tooOld;
     document.getElementById('expenseHint').textContent = tooOld
         ? '付款日期早于 ' + FISCAL_START + '，属于以前财年，只做标记，不记账'
-        : '借提成费用，贷银行。以前已经发过、记过账的提成请取消勾选';
+        : '给下面每个员工生成费用单，只付勾选的，其余留作待支付。以前已经记过账的请取消勾选';
     toggleExpenseRows();
 }
 document.getElementById('payoutDate').addEventListener('change', syncExpenseByDate);
 
-function openPayoutDialog(action) {
+function openPayoutDialog(action, users = null, date = '') {
     payoutAction = action;
+    payoutUsers = users;
+    const picked = checkedPersons();
+    if (action === 'pay' && personChecks().length) payoutUsers = picked.map(c => Number(c.value));
+    document.getElementById('payoutWho').textContent = action === 'pay' && picked.length
+        ? picked.map(c => `${c.dataset.name} ${c.dataset.amount}`).join('、')
+          + `，共 ${picked.reduce((sum, c) => sum + Number(c.dataset.amount), 0).toFixed(2)}` : '';
     document.getElementById('payoutTitle').textContent =
         action === 'pay' ? '标记公司已结算' : '修改公司结算信息';
     document.getElementById('payoutSubmit').textContent =
         action === 'pay' ? '确认已结算' : '保存';
     // 新标记默认今天，编辑时回填原值
     document.getElementById('payoutDate').value =
-        action === 'update' && PAYOUT_CURRENT.date
-            ? PAYOUT_CURRENT.date
+        action === 'update' && (date || PAYOUT_CURRENT.date)
+            ? (date || PAYOUT_CURRENT.date)
             : new Date().toLocaleDateString('sv');   // sv locale 天然是 YYYY-MM-DD
     document.getElementById('payoutRemarks').value =
         action === 'update' ? PAYOUT_CURRENT.remarks : '';
+    // 只做标记、不生成费用单时没有地方记分次付款
+    const single = action === 'pay' && picked.length === 1;
+    document.getElementById('amountSection').hidden = !single;
+    document.getElementById('payoutAmount').value = single ? picked[0].dataset.amount : '';
+    document.getElementById('payoutAmount').max = single ? picked[0].dataset.amount : '';
     document.getElementById('expenseSection').hidden = action !== 'pay' || HAS_EXPENSES;
     syncExpenseByDate();
     document.getElementById('payoutDialog').hidden = false;
@@ -761,6 +994,16 @@ async function submitPayout() {
         alert('请选择结算日期');
         return;
     }
+    // 付清就不传金额；填了别的金额才算分次付款
+    let amount = null;
+    if (!document.getElementById('amountSection').hidden) {
+        const input = document.getElementById('payoutAmount');
+        if (!(Number(input.value) > 0) || Number(input.value) > Number(input.max)) {
+            alert(`付款金额要大于 0，且不能超过 ${input.max}`);
+            return;
+        }
+        if (Number(input.value) !== Number(input.max)) amount = input.value;
+    }
     const accounts = {};
     document.querySelectorAll('.expense-account').forEach(s => { accounts[s.dataset.user] = s.value; });
     const btn = document.getElementById('payoutSubmit');
@@ -771,6 +1014,8 @@ async function submitPayout() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 action: payoutAction,
+                user_ids: payoutUsers,
+                amount: amount,
                 payout_date: date,
                 create_expense: payoutAction === 'pay' && !HAS_EXPENSES && document.getElementById('createExpense').checked,
                 accounts: accounts,
@@ -789,14 +1034,14 @@ async function submitPayout() {
     btn.disabled = false;
 }
 
-async function setPayout(action) {
+async function setPayout(action, users = null) {
     if (!confirm('撤回「公司已结算」标记？提成费用单会变回待支付，撤回后可以撤销结算单。')) return;
 
     try {
         const response = await fetch(PAYOUT_URL, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: action })
+            body: JSON.stringify({ action: action, user_ids: users })
         });
         const data = await response.json();
         alert(data.message);

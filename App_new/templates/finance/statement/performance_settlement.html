@@ -79,6 +79,53 @@
         flex-direction: column;
     }
 
+    .date-filters {
+        grid-column: 1 / -1;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px 36px;
+    }
+
+    .date-range-inputs {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        margin-top: 5px;
+        font-size: 13px;
+    }
+
+    .date-range-inputs .filter-input { width: 130px; }
+    .date-range .filter-label { margin: 0; }
+    .date-range-hint { margin-top: 4px; font-size: 12px; color: #8a94a6; }
+
+    .preset-btn {
+        padding: 5px 10px;
+        border: 1px solid #d3dae3;
+        border-radius: 14px;
+        background: #fff;
+        color: #4a5566;
+        font-size: 12px;
+        cursor: pointer;
+    }
+
+    .preset-btn:hover { border-color: #2E7D32; color: #2E7D32; }
+    .preset-btn.active { background: #2E7D32; border-color: #2E7D32; color: #fff; }
+
+    .filter-help {
+        margin-top: 14px;
+        padding-top: 10px;
+        border-top: 1px solid #e9ecef;
+        font-size: 13px;
+        color: #495057;
+    }
+
+    .filter-help summary { cursor: pointer; color: #2E7D32; font-weight: 500; }
+    .filter-help p { margin: 8px 0; }
+    .filter-help ul { margin: 8px 0; padding-left: 20px; }
+    .filter-help table { border-collapse: collapse; background: #fff; }
+    .filter-help th, .filter-help td { padding: 6px 12px; border: 1px solid #e9ecef; text-align: left; }
+
     .filter-label {
         font-size: 13px;
         font-weight: 500;
@@ -392,36 +439,6 @@
             </div>
 
             <div class="filter-group">
-                <label class="filter-label">创建日期（从）</label>
-                <input type="date" name="filter_book_date_from" class="filter-input" value="{{ filter_book_date_from or '' }}">
-            </div>
-
-            <div class="filter-group">
-                <label class="filter-label">创建日期（到）</label>
-                <input type="date" name="filter_book_date_to" class="filter-input" value="{{ filter_book_date_to or '' }}">
-            </div>
-
-            <div class="filter-group">
-                <label class="filter-label" title="只要有一张有效发票在范围内就列出；订单类型和利润仍按整个项目算">发票日期（从）</label>
-                <input type="date" name="filter_invoice_from" class="filter-input" value="{{ filter_invoice_from or '' }}">
-            </div>
-
-            <div class="filter-group">
-                <label class="filter-label" title="只要有一张有效发票在范围内就列出；订单类型和利润仍按整个项目算">发票日期（到）</label>
-                <input type="date" name="filter_invoice_to" class="filter-input" value="{{ filter_invoice_to or '' }}">
-            </div>
-
-            <div class="filter-group">
-                <label class="filter-label" title="最后一项结算条件（开票/EO付款/收款）达成的日期">可结算日（从）</label>
-                <input type="date" name="filter_settleable_from" class="filter-input" value="{{ filter_settleable_from or '' }}">
-            </div>
-
-            <div class="filter-group">
-                <label class="filter-label" title="最后一项结算条件（开票/EO付款/收款）达成的日期">可结算日（到）</label>
-                <input type="date" name="filter_settleable_to" class="filter-input" value="{{ filter_settleable_to or '' }}">
-            </div>
-
-            <div class="filter-group">
                 <label class="filter-label" title="按项目金额划分的小单/中单/大单">订单类型</label>
                 <select name="filter_order_type" class="filter-select">
                     <option value="">全部</option>
@@ -441,7 +458,49 @@
                     <i class="fas fa-redo"></i> 重置
                 </button>
             </div>
+
+            {# 平时都可以留空；快捷按钮点了直接筛选，再点一次取消 #}
+            {% macro date_range(prefix, label, hint, date_from, date_to) %}
+            <div class="date-range" data-prefix="{{ prefix }}">
+                <span class="filter-label">{{ label }}</span>
+                <div class="date-range-inputs">
+                    <input type="date" name="{{ prefix }}_from" class="filter-input" value="{{ date_from or '' }}" aria-label="{{ label }}（从）">
+                    <span>至</span>
+                    <input type="date" name="{{ prefix }}_to" class="filter-input" value="{{ date_to or '' }}" aria-label="{{ label }}（到）">
+                    {% for name, start, end in date_presets %}
+                    <button type="button" title="{{ start }} 至 {{ end }}"
+                            class="preset-btn {{ 'active' if date_from == start and date_to == end }}"
+                            onclick="applyPreset('{{ prefix }}', '{{ start }}', '{{ end }}')">{{ name }}</button>
+                    {% endfor %}
+                </div>
+                <div class="date-range-hint">{{ hint }}</div>
+            </div>
+            {% endmacro %}
+            <div class="date-filters">
+                {{ date_range('filter_invoice', '开票日期', '决定收入算哪个财年，年底算提成时用', filter_invoice_from, filter_invoice_to) }}
+                {% if filter_is_count_performance == 'true' or filter_can_settle == 'true' %}
+                {{ date_range('filter_settleable', '收付完成日期', '开票、付供应商、收款全部完成的那天，按月发提成时用', filter_settleable_from, filter_settleable_to) }}
+                {% endif %}
+            </div>
         </form>
+
+        <details class="filter-help">
+            <summary><i class="fas fa-circle-question"></i> 筛选说明：什么时候用哪个日期？</summary>
+            <p><b>平时结算：</b>日期全部留空，点上方「可结算」标签即可。</p>
+            <table>
+                <tr><th>我想…</th><th>怎么筛</th></tr>
+                <tr><td>按月发提成，例如只结 12 月收齐钱的项目</td><td>「可结算」标签 + <b>收付完成日期</b>选那个月</td></tr>
+                <tr><td>年底看某个财年开了票的项目（财年 {{ date_presets[2][1][5:] }} 至 {{ date_presets[2][2][5:] }}）</td><td><b>开票日期</b>选「本财年」或「上财年」</td></tr>
+                <tr><td>找还不能结算的项目</td><td>「未结算」标签，日期留空</td></tr>
+            </table>
+            <ul>
+                <li><b>开票日期</b>：项目只要有一张有效发票在这段时间内就会列出；项目的发票可能跨两个财年。</li>
+                <li><b>收付完成日期</b>：开票、付供应商、收款三件事里最晚的那天。只在「可结算」「已结算」标签里出现，因为「未结算」的项目还没完成。</li>
+                <li>两个日期只决定项目<b>列不列出来</b>，订单类型和提成始终按整个项目的总利润算。</li>
+            </ul>
+            <p><b>举例：</b>8 月 10 日开票，供应商已付，9 月 5 日收齐客人的钱 → 开票日期是 8 月 10 日，收付完成日期是 9 月 5 日。收入算到 8 月所在的财年，提成从 9 月 5 日起可以结算。</p>
+            <p><b>「全部筛选结果」结算按钮</b>会按当前的筛选条件结算，包括没显示在本页的项目，点之前请先看清条件。</p>
+        </details>
     </div>
 
     {# 已结算的不用再结、未结算的条件没满足，这两个标签页不显示勾选框和结算按钮 #}
@@ -477,6 +536,9 @@
             <button class="action-btn ghost" onclick="exportToExcel()">
                 <i class="fas fa-file-excel"></i> 导出Excel
             </button>
+            <a class="action-btn ghost" href="{{ url_for('ledger_routes.commission_accrual') }}" title="把上个财年还没付的提成记进上个财年的报表">
+                <i class="fas fa-calendar-check"></i> 年底提成计提
+            </a>
             <a class="action-btn ghost" href="{{ url_for('statement_routes.settlement_batch_list') }}">
                 <i class="fas fa-list-alt"></i> 结算单列表
             </a>
@@ -497,8 +559,8 @@
                 <th>HID</th>
                 <th style="width: 100px; max-width: 100px;">公司</th>
                 <th title="项目创建日期">创建日</th>
-                <th title="有效发票的日期，多张时显示最早到最晚">发票日</th>
-                <th title="最后一项结算条件达成的日期（推导值，不落库）">可结算日</th>
+                <th title="有效发票的日期，多张时显示最早到最晚">开票日期</th>
+                <th title="开票、付供应商、收款里最晚的那天；灰色表示还没全部完成">收付完成日期</th>
                 <th>订单类型</th>
                 <th>金额</th>
                 <th>成本</th>
@@ -544,7 +606,7 @@
                         <br><span class="badge" style="background-color: #e67e22; color: white; cursor: help;" title="{{ period.tip }}">{{ period.mark }}</span>
                     {% endif %}
                 </td>
-                {# 可结算日：推导值。条件未全部满足时它只是「最后活动日」，用灰色区分 #}
+                {# 收付完成日期：推导值。条件未全部满足时它只是「最后活动日」，用灰色区分 #}
                 <td style="white-space: nowrap;">
                     {% set sdate = fd.get('settleable_date') %}
                     {% if sdate %}
@@ -622,7 +684,7 @@
             <!-- 汇总行（全部筛选结果） -->
             <tr class="summary-row">
                 {% if show_settle %}<td></td>{% endif %}
-                {# 覆盖 HID/公司/创建日/发票日/可结算日/类型 六列。列数要和表头一致，
+                {# 覆盖 HID/公司/创建日/开票日期/收付完成日期/类型 六列。列数要和表头一致，
                    否则利润三列会错位 #}
                 <td colspan="6" style="font-weight: 600;">筛选结果汇总（{{ total_count }} 条）：</td>
                 <td class="amount">{{ "%.2f"|format(summary_total_selling|default(0)) }}</td>
@@ -653,8 +715,6 @@
     {% set query_params = [] %}
     {% if filter_consultant %}{% set _ = query_params.append('filter_consultant=' + filter_consultant|string|urlencode) %}{% endif %}
     {% if filter_sales_consultant %}{% set _ = query_params.append('filter_sales_consultant=' + filter_sales_consultant|string|urlencode) %}{% endif %}
-    {% if filter_book_date_from %}{% set _ = query_params.append('filter_book_date_from=' + filter_book_date_from) %}{% endif %}
-    {% if filter_book_date_to %}{% set _ = query_params.append('filter_book_date_to=' + filter_book_date_to) %}{% endif %}
     {% if filter_settleable_from %}{% set _ = query_params.append('filter_settleable_from=' + filter_settleable_from) %}{% endif %}
     {% if filter_settleable_to %}{% set _ = query_params.append('filter_settleable_to=' + filter_settleable_to) %}{% endif %}
     {% if filter_invoice_from %}{% set _ = query_params.append('filter_invoice_from=' + filter_invoice_from|urlencode) %}{% endif %}
@@ -876,10 +936,9 @@
             search: '{{ search|default("") }}',
             filter_consultant: '{{ filter_consultant|default("") }}',
             filter_sales_consultant: '{{ filter_sales_consultant|default("") }}',
-            filter_book_date_from: '{{ filter_book_date_from|default("") }}',
-            filter_book_date_to: '{{ filter_book_date_to|default("") }}',
             filter_settleable_from: '{{ filter_settleable_from|default("") }}',
             filter_settleable_to: '{{ filter_settleable_to|default("") }}',
+            filter_invoice_from: '{{ filter_invoice_from|default("") }}',
             filter_invoice_to: '{{ filter_invoice_to|default("") }}',
             filter_can_settle: '{{ filter_can_settle if filter_can_settle is not none else "" }}',
             filter_is_count_performance: '{{ filter_is_count_performance if filter_is_count_performance is not none else "" }}',
@@ -915,6 +974,18 @@
         const form = document.getElementById('filterForm');
         form.elements['filter_is_count_performance'].value = settled;
         form.elements['filter_can_settle'].value = canSettle;
+        clearSelection();
+        form.submit();
+    }
+
+    // 快捷日期：填好直接筛选；已经选中的再点一次就清空。
+    // 条件变了要清掉勾选，避免把看不见的项目一起结算
+    function applyPreset(prefix, start, end) {
+        const form = document.getElementById('filterForm');
+        const from = form.elements[prefix + '_from'], to = form.elements[prefix + '_to'];
+        const same = from.value === start && to.value === end;
+        from.value = same ? '' : start;
+        to.value = same ? '' : end;
         clearSelection();
         form.submit();
     }

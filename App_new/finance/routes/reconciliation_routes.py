@@ -1926,39 +1926,26 @@ def get_eo_compare_data():
             })
 
         # 查询运营费用记录（银行转账方式的已付款记录，用于支出匹配；待支付的还没有银行流水）
-        from App_new.finance.models.operating_expense import OperatingExpense
-        oe_query = OperatingExpense.query.filter(
-            OperatingExpense.status == 'paid',
-            OperatingExpense.payment_method == 'bank_transfer'
-        )
-        if start_date:
-            oe_query = oe_query.filter(OperatingExpense.cash_date >= start_date - timedelta(days=7))
-        if end_date:
-            oe_query = oe_query.filter(OperatingExpense.cash_date <= end_date)
-
-        matched_oe_ids = db.session.query(BankTransactionMatch.match_id).filter(
-            BankTransactionMatch.match_type == 'operating_expense'
-        ).subquery()
+        from App_new.finance.services.expense_matching import paid_expenses
+        operating_expenses = paid_expenses(
+            start_date - timedelta(days=7) if start_date else None, end_date)
         if status in ('all', 'unmatched'):
-            oe_query = oe_query.filter(~OperatingExpense.id.in_(matched_oe_ids))
-        elif status == 'matched':
-            oe_query = oe_query.filter(OperatingExpense.id.in_(matched_oe_ids))
-        elif status == 'reconciled':
+            operating_expenses = [e for e in operating_expenses if e.remaining > 0]
+        elif status in ('matched', 'reconciled'):
             # 运营费用暂无独立核对状态字段，已核对等同于已匹配
-            oe_query = oe_query.filter(OperatingExpense.id.in_(matched_oe_ids))
-        operating_expenses = oe_query.order_by(desc(OperatingExpense.cash_date)).limit(100).all()
+            operating_expenses = [e for e in operating_expenses if e.matched > 0]
+        operating_expenses = operating_expenses[:100]
 
         operating_expense_data = []
         for oe in operating_expenses:
-            is_matched = BankTransactionMatch.query.filter_by(
-                match_type='operating_expense', match_id=oe.id
-            ).first() is not None
+            is_matched = oe.remaining == 0
             operating_expense_data.append({
                 'id': oe.id,
                 'record_type': 'operating_expense',
                 'number': oe.expense_number,
                 'date': oe.cash_date.isoformat() if oe.cash_date else '',
-                'amount': float(oe.amount) if oe.amount else 0,
+                # 没匹配完的只显示剩余可匹配金额
+                'amount': float(oe.remaining or oe.paid_total),
                 'currency': oe.currency or 'SGD',
                 'supplier_name': oe.payee_name or (oe.expense_account.name if oe.expense_account else '运营费用'),
                 'description': oe.description or '',
@@ -2139,20 +2126,11 @@ def eo_auto_match_suggestions():
         unmatched_loan_repayments = repay_query.all() if query_loan_repay else []
 
         # 查询未匹配的运营费用记录
-        from App_new.finance.models.operating_expense import OperatingExpense
-        matched_oe_ids = db.session.query(BankTransactionMatch.match_id).filter(
-            BankTransactionMatch.match_type == 'operating_expense'
-        ).subquery()
-        oe_query = OperatingExpense.query.filter(
-            OperatingExpense.status == 'paid',
-            OperatingExpense.payment_method == 'bank_transfer',
-            ~OperatingExpense.id.in_(matched_oe_ids)
-        )
-        if start_date:
-            oe_query = oe_query.filter(OperatingExpense.cash_date >= start_date - timedelta(days=14))
-        if end_date:
-            oe_query = oe_query.filter(OperatingExpense.cash_date <= end_date)
-        unmatched_operating_expenses = oe_query.all() if query_operating_expense else []
+        unmatched_operating_expenses = []
+        if query_operating_expense:
+            from App_new.finance.services.expense_matching import paid_expenses
+            unmatched_operating_expenses = [e for e in paid_expenses(
+                start_date - timedelta(days=14) if start_date else None, end_date) if e.remaining > 0]
 
         # 构建编号索引，用于REF优先匹配
         eo_by_number = {}
@@ -2358,11 +2336,12 @@ def eo_auto_match_suggestions():
                         'supplier_name': best_match.supplier.company_name if best_match.supplier else ''
                     })
                 elif best_match_type == 'operating_expense':
+                    oe_date, oe_amount = _closest_expense_payment(tx, best_match)
                     suggestion.update({
                         'match_id': best_match.id,
                         'record_number': best_match.expense_number,
-                        'record_date': best_match.expense_date.isoformat() if best_match.expense_date else '',
-                        'record_amount': float(best_match.amount) if best_match.amount else 0,
+                        'record_date': oe_date.isoformat() if oe_date else '',
+                        'record_amount': float(oe_amount),
                         'supplier_name': best_match.payee_name or (best_match.expense_account.name if best_match.expense_account else '运营费用')
                     })
                 elif best_match_type == 'loan_repay':
@@ -2549,10 +2528,20 @@ def calculate_prepayment_match_score(transaction, prepayment):
     return score
 
 
+def _closest_expense_payment(transaction, expense):
+    """费用单里和这笔流水最接近的一次付款 (日期, 金额)，先比金额再比日期"""
+    tx_amount = float(transaction.amount or 0)
+    tx_date = transaction.transaction_date
+    return min(expense.payment_list, key=lambda p: (
+        abs(float(p[1] or 0) - tx_amount),
+        abs((p[0] - tx_date).days) if p[0] and tx_date else 999))
+
+
 def calculate_operating_expense_match_score(transaction, expense):
     """计算银行支出与运营费用记录的匹配分数（金额+日期，收款方名称加分）"""
     tx_amount = float(transaction.amount or 0)
-    oe_amount = float(expense.amount or 0)
+    oe_date, oe_amount = _closest_expense_payment(transaction, expense)
+    oe_amount = float(oe_amount or 0)
 
     if tx_amount == 0 or oe_amount == 0:
         return 0
@@ -2565,7 +2554,6 @@ def calculate_operating_expense_match_score(transaction, expense):
 
     # 日期匹配
     tx_date = transaction.transaction_date
-    oe_date = expense.cash_date
 
     score = 40
     if tx_date and oe_date:
@@ -2759,21 +2747,24 @@ def eo_manual_match():
         elif match_type == 'operating_expense':
             # 运营费用匹配
             from App_new.finance.models.operating_expense import OperatingExpense
-            expense = OperatingExpense.query.get(match_id)
+            expense = OperatingExpense.query.filter_by(id=match_id).with_for_update().first()
             if not expense:
                 return jsonify({'success': False, 'message': '运营费用记录不存在'})
 
-            existing = BankTransactionMatch.query.filter_by(
-                match_type='operating_expense', match_id=match_id
-            ).first()
-            if existing:
-                return jsonify({'success': False, 'message': '该运营费用已被其他银行交易匹配'})
+            if BankTransactionMatch.query.filter_by(transaction_id=transaction_id).first():
+                return jsonify({'success': False, 'message': '该银行交易已匹配其他记录'})
+            # 分几次付的费用单可以对应多笔流水，匹配到已付金额为止
+            from App_new.finance.services.expense_matching import check_allocation
+            try:
+                left = check_allocation(expense, transaction_id, Decimal('0'))
+            except ValueError as e:
+                return jsonify({'success': False, 'message': str(e)})
 
             new_match = BankTransactionMatch(
                 transaction_id=transaction_id,
                 match_type='operating_expense',
                 match_id=match_id,
-                allocated_amount=expense.amount,
+                allocated_amount=min(left, Decimal(str(transaction.amount or 0))),
                 created_by=current_user_name
             )
             db.session.add(new_match)
@@ -3237,7 +3228,7 @@ def multi_match():
                 failed_items.append({'transaction_id': tx_id, 'reason': '参数不完整'})
                 continue
 
-            if match_type not in ['receipt', 'eo', 'payment', 'prepayment', 'loan_borrow', 'loan_repay']:
+            if match_type not in ['receipt', 'eo', 'payment', 'prepayment', 'loan_borrow', 'loan_repay', 'operating_expense']:
                 failed_items.append({'transaction_id': tx_id, 'reason': '无效的匹配类型'})
                 continue
 
@@ -3279,6 +3270,20 @@ def multi_match():
                     failed_items.append({'transaction_id': tx_id, 'reason': f'还款记录 {match_id} 不存在'})
                     continue
 
+            elif match_type == 'operating_expense':
+                from App_new.finance.models.operating_expense import OperatingExpense
+                from App_new.finance.services.expense_matching import check_allocation
+                # 加锁，避免两个人同时把同一张费用单匹配超额
+                target = OperatingExpense.query.filter_by(id=match_id).with_for_update().first()
+                if not target:
+                    failed_items.append({'transaction_id': tx_id, 'reason': f'运营费用 {match_id} 不存在'})
+                    continue
+                try:
+                    check_allocation(target, tx_id, Decimal(str(amount)))
+                except ValueError as e:
+                    failed_items.append({'transaction_id': tx_id, 'reason': str(e)})
+                    continue
+
             # 检查是否已存在该匹配
             existing = BankTransactionMatch.query.filter_by(
                 transaction_id=tx_id,
@@ -3306,9 +3311,11 @@ def multi_match():
 
             # 同时更新收款/EO的核对状态
             current_time = datetime.utcnow()
-            target.is_reconciled = True
-            target.reconciled_at = current_time
-            target.reconciled_by = current_user_name
+            # 运营费用没有独立的核对状态，匹配即核对
+            if match_type != 'operating_expense':
+                target.is_reconciled = True
+                target.reconciled_at = current_time
+                target.reconciled_by = current_user_name
 
             success_count += 1
             logger.info(f"[multi-match] 匹配成功: tx={tx_id} -> {match_type}={match_id}, amount={amount}")
@@ -3396,6 +3403,19 @@ def update_transaction_status(transaction, match_type, match_id, username):
         repayment = ShareholderLoanRepayment.query.get(match_id)
         if repayment:
             transaction.accounting_ref = repayment.repayment_number
+    elif match_type == 'operating_expense':
+        # 一笔转账可能付了几张费用单，单号都写上
+        from App_new.finance.models.operating_expense import OperatingExpense
+        numbers = [n for (n,) in db.session.query(OperatingExpense.expense_number).join(
+            BankTransactionMatch, BankTransactionMatch.match_id == OperatingExpense.id
+        ).filter(
+            BankTransactionMatch.transaction_id == transaction.id,
+            BankTransactionMatch.match_type == 'operating_expense'
+        ).order_by(OperatingExpense.expense_number)]
+        # 字段长度有限，放不下的用「等N张」代替
+        ref = ','.join(numbers)
+        limit = BankTransaction.accounting_ref.type.length or 100
+        transaction.accounting_ref = ref if len(ref) <= limit else f'{numbers[0]} 等{len(numbers)}张'
 
 
 @reconciliation_bp.route('/api/remove-match', methods=['POST'])
@@ -3520,7 +3540,14 @@ def get_matches():
                 item['counterparty'] = m.transaction.counterparty_name or m.transaction.description or ''
 
             # 获取目标信息
-            if m.match_type == 'receipt':
+            if m.match_type == 'operating_expense':
+                from App_new.finance.models.operating_expense import OperatingExpense
+                expense = OperatingExpense.query.get(m.match_id)
+                if expense:
+                    item['target_number'] = expense.expense_number
+                    item['target_amount'] = float(expense.amount)
+                    item['target_date'] = expense.cash_date.isoformat()
+            elif m.match_type == 'receipt':
                 receipt = ProjectReceipt.query.get(m.match_id)
                 if receipt:
                     item['target_number'] = receipt.receipt_number

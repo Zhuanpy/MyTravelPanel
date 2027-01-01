@@ -1,0 +1,225 @@
+{% extends "staff_base.html" %}
+
+{% block title %}年底提成计提 - MyTravelPanel{% endblock %}
+
+{% block page_title %}年底提成计提 FY{{ end.year }}{% endblock %}
+
+{% block page_actions %}
+<a class="ca-btn" href="{{ url_for('ledger_routes.commission_accrual_export', id=accrual.id if accrual else None) }}">
+    <i class="fas fa-file-excel"></i> 导出明细
+</a>
+{% endblock %}
+
+{% block extra_css %}
+<style>
+    main > nav, main > .border-bottom, .ca-box {
+        max-width: 1180px;
+        margin-left: auto !important;
+        margin-right: auto !important;
+    }
+    main > .border-bottom h1 { font-size: 20px; margin: 0; }
+    .ca-box { background: #fff; border-radius: 8px; padding: 20px; margin-bottom: 16px; box-shadow: 0 2px 10px rgba(0, 0, 0, .06); font-size: 13px; }
+    .ca-box h3 { font-size: 15px; margin: 0 0 10px; }
+    .ca-box p { margin: 6px 0; }
+    .ca-table { width: 100%; border-collapse: collapse; }
+    .ca-table th { background: #f1f8f2; color: #1b5e20; padding: 8px 10px; border-bottom: 2px solid #2E7D32; white-space: nowrap; }
+    .ca-table td { padding: 7px 10px; border-bottom: 1px solid #e9ecef; }
+    .ca-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .ca-table tfoot td { font-weight: 700; background: #fafbfc; }
+    .ca-table tr.off td:not(:first-child) { opacity: .4; text-decoration: line-through; }
+    .ca-scroll { overflow-x: auto; }
+    .ca-btn { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border: 1px solid #d3dae3; border-radius: 6px; background: #fff; color: #4a5566; font-size: 13px; text-decoration: none; }
+    .ca-btn.primary { background: #2E7D32; border-color: #2E7D32; color: #fff; }
+    .ca-btn.danger { color: #c0392b; border-color: #eccac6; }
+    .ca-btn:disabled { opacity: .5; }
+    .ca-note { color: #8a6d1f; font-size: 12px; }
+    .ca-warn { background: #fdf6e8; border: 1px solid #eddcb5; border-radius: 6px; padding: 10px 14px; margin-top: 12px; }
+    .ca-muted { color: #8a94a6; }
+    .ca-box details summary { cursor: pointer; color: #2E7D32; font-weight: 500; }
+    .ca-box select { padding: 3px 30px 3px 8px; font-size: 13px; border: 1px solid #d3dae3; border-radius: 6px; width: auto; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="ca-box">
+    <p>把 <b>{{ start }} 至 {{ end }}</b> 财年里、到 {{ end }} 还没付给员工的提成，记成该财年的费用和应付款。</p>
+    <details>
+        <summary>怎么记账？以后付款怎么办？</summary>
+        <table class="ca-table" style="margin: 10px 0; max-width: 760px;">
+            <tr><th>日期</th><th>记账</th><th>作用</th></tr>
+            <tr><td>{{ end }}</td><td>借 提成费用，贷 2300 其他应付款</td><td>该财年报表有费用，也有应付款</td></tr>
+            <tr><td>次日</td><td>反向冲回</td><td>避免同一笔提成记两次</td></tr>
+            <tr><td>之后</td><td>照常结算、付款</td><td>结算单生成费用单，和银行转账对应，可以分几次付</td></tr>
+        </table>
+        <ul>
+            <li>计提是估算，最终金额的差额会自动落在新财年，不用再改旧账。</li>
+            <li>提成按整个项目的总利润算；收入跨两个财年的，按各年入账的收入比例分。</li>
+            <li>公司利润那部分不是欠员工的钱，不计提。</li>
+            <li>这里会改变 FY{{ end.year }} 的净利，<b>记账前请先和会计师确认</b>；已经当工资（6100）记过账的提成不要重复计提。</li>
+        </ul>
+    </details>
+</div>
+
+{% if accrual %}
+<div class="ca-box">
+    <h3><i class="fas fa-check-circle" style="color: #2E7D32;"></i> 已计提 {{ "{:,.2f}".format(accrual.total_amount) }}</h3>
+    <p>
+        计提分录 <a href="{{ url_for('ledger_routes.journal_entry_detail', entry_id=accrual.entry_id) }}">{{ accrual.entry.entry_number }}</a>（{{ accrual.entry.entry_date }}），
+        冲回分录 <a href="{{ url_for('ledger_routes.journal_entry_detail', entry_id=accrual.reversal_entry_id) }}">{{ accrual.reversal_entry.entry_number }}</a>（{{ accrual.reversal_entry.entry_date }}）
+        <span class="ca-muted">记账人 {{ accrual.created_by or '-' }}</span>
+    </p>
+    <button type="button" class="ca-btn danger" onclick="cancelAccrual({{ accrual.id }})"><i class="fas fa-rotate-left"></i> 撤回计提</button>
+</div>
+<div class="ca-box ca-scroll">
+    <h3>计提明细</h3>
+    <table class="ca-table">
+        <thead><tr><th>HID</th><th>类型</th><th>依据</th><th class="num">本财年比例</th><th>员工</th><th>科目</th><th class="num">计提金额</th></tr></thead>
+        <tbody>
+            {% for x in accrual.lines %}
+            <tr><td><a href="/projects/detail/{{ x.header_id }}" target="_blank">{{ x.hid }}</a></td><td>{{ x.order_type }}</td><td>{{ x.basis }}</td>
+                <td class="num">{{ "%.1f"|format(x.year_share * 100) }}%</td><td>{{ x.staff_name }}</td><td>{{ x.account_code }}</td><td class="num">{{ "%.2f"|format(x.amount) }}</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% else %}
+<div class="ca-box">
+    <h3><i class="fas fa-users"></i> 按员工合计（预览，还没记账）</h3>
+    <table class="ca-table" style="max-width: 760px;">
+        <thead><tr><th>员工</th><th>费用科目</th><th class="num">项目数</th><th class="num">计提金额</th></tr></thead>
+        <tbody id="peopleBody">
+            {% for p in people %}
+            <tr data-user="{{ p.user_id }}">
+                <td>{{ p.name }}</td>
+                <td><select class="account" autocomplete="off"><option value="7000">7000 利润提成</option><option value="7100">7100 董事费用</option></select></td>
+                <td class="num cnt">{{ p.projects }}</td>
+                <td class="num amt">{{ "%.2f"|format(p.amount) }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4" class="ca-muted">没有需要计提的提成</td></tr>
+            {% endfor %}
+        </tbody>
+        <tfoot><tr><td colspan="3">合计</td><td class="num" id="grandTotal">{{ "%.2f"|format(people|sum(attribute='amount')) }}</td></tr></tfoot>
+    </table>
+    <p class="ca-muted">另有 {{ preview.paid_count }} 个项目、提成 {{ "%.2f"|format(preview.paid_amount) }}，在 {{ end }} 或之前已付或已有费用单，不计提。</p>
+    {% if preview.older_count %}
+    <p class="ca-note">另有 {{ preview.older_count }} 个更早财年的项目、提成 {{ "%.2f"|format(preview.older_amount) }}，到 {{ end }} 也还没付。它们不是 FY{{ end.year }} 的收入，这里没有计提，请让会计师决定怎么处理。</p>
+    {% endif %}
+
+    {% if preview.unbooked_batches %}
+    <div class="ca-warn">
+        <b>以下 {{ preview.unbooked_batches|length }} 张结算单在 {{ end }} 之后标记了已结算，但没有费用单：</b>
+        {% for b in preview.unbooked_batches %}<a href="{{ url_for('statement_routes.settlement_batch_detail', batch_id=b.id) }}" target="_blank">{{ b.batch_number }}</a>{{ '、' if not loop.last }}{% endfor %}
+        <br>计提冲回后，新财年要有对应的费用单才对得上。请撤回标记，再重新标记并选「生成运营费用并记账」。如果提成已经用别的方式记过账，请告诉会计师，不要重复记。
+    </div>
+    {% endif %}
+
+    <p style="margin-top: 14px;">
+        <button type="button" class="ca-btn primary" id="postBtn" onclick="postAccrual()" {{ 'disabled' if not people }}><i class="fas fa-book"></i> 确认计提并记账</button>
+    </p>
+</div>
+
+<div class="ca-box ca-scroll">
+    <h3><i class="fas fa-list"></i> 项目明细（{{ preview.rows|length }} 个）<span class="ca-muted">取消勾选的项目不计提</span></h3>
+    <table class="ca-table">
+        <thead><tr><th></th><th>HID</th><th>公司</th><th>类型</th><th>依据</th><th class="num">本财年比例</th><th>员工</th><th class="num">计提金额</th><th>备注</th></tr></thead>
+        <tbody>
+            {% for r in preview.rows %}
+            <tr>
+                <td><input type="checkbox" class="project" value="{{ r.header_id }}" checked autocomplete="off"></td>
+                <td><a href="/projects/detail/{{ r.header_id }}" target="_blank">{{ r.hid }}</a></td>
+                <td>{{ r.company|truncate(20, True) }}</td>
+                <td>{{ r.order_type }}</td>
+                <td>{% if r.batch %}<a href="{{ url_for('statement_routes.settlement_batch_detail', batch_id=r.batch.id) }}" target="_blank">{{ r.basis }}</a>{% else %}{{ r.basis }}{% endif %}</td>
+                <td class="num">{{ "%.1f"|format(r.share * 100) }}%</td>
+                <td>{% for s in r.staff %}{{ s.name }} {{ "%.2f"|format(s.amount) }}{{ '、' if not loop.last }}{% endfor %}</td>
+                <td class="num">{{ "%.2f"|format(r.amount) }}</td>
+                <td class="ca-note">{{ r.notes|join('；') }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endif %}
+
+{% set cancelled = history|selectattr('status', 'equalto', 'cancelled')|list %}
+{% if cancelled %}
+<div class="ca-box">
+    <h3>已撤回的计提</h3>
+    {% for a in cancelled %}
+    <p class="ca-muted">FY{{ a.year_end.year }}　{{ "%.2f"|format(a.total_amount) }}　撤回人 {{ a.cancelled_by or '-' }}
+        <a href="{{ url_for('ledger_routes.commission_accrual_export', id=a.id) }}">导出明细</a></p>
+    {% endfor %}
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+async function sendJson(url, body) {
+    try {
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token() }}' },
+            body: JSON.stringify(body)
+        });
+        const data = await response.json();
+        alert(data.message);
+        if (data.success) location.reload();
+    } catch (error) {
+        alert('操作失败，请刷新页面确认状态后再试');
+    }
+}
+
+{% if accrual %}
+function cancelAccrual(id) {
+    if (confirm('撤回计提？两笔分录都会冲销，FY{{ end.year }} 的净利会变回计提前的数。')) {
+        sendJson(`{{ url_for('ledger_routes.commission_accrual') }}/${id}/cancel`, {});
+    }
+}
+{% else %}
+// 项目 -> [[员工ID, 金额(分)]]，用整数算，避免小数误差
+const PROJECTS = {
+    {% for r in preview.rows %}{{ r.header_id }}: [{% for s in r.staff %}[{{ s.user_id }}, {{ (s.amount * 100)|int }}],{% endfor %}],
+    {% endfor %}
+};
+
+function recalc() {
+    const sums = {}, counts = {};
+    document.querySelectorAll('.project').forEach(c => {
+        c.closest('tr').classList.toggle('off', !c.checked);
+        if (!c.checked) return;
+        PROJECTS[c.value].forEach(([user, cents]) => {
+            sums[user] = (sums[user] || 0) + cents;
+            counts[user] = (counts[user] || 0) + 1;
+        });
+    });
+    let total = 0;
+    document.querySelectorAll('#peopleBody tr[data-user]').forEach(tr => {
+        // 合计不大于 0 的员工没有应付，和后端规则一致
+        const cents = Math.max(sums[tr.dataset.user] || 0, 0);
+        tr.querySelector('.cnt').textContent = counts[tr.dataset.user] || 0;
+        tr.querySelector('.amt').textContent = (cents / 100).toFixed(2);
+        total += cents;
+    });
+    document.getElementById('grandTotal').textContent = (total / 100).toFixed(2);
+    document.getElementById('postBtn').disabled = total <= 0;
+}
+document.querySelectorAll('.project').forEach(c => c.addEventListener('change', recalc));
+
+function postAccrual() {
+    const total = document.getElementById('grandTotal').textContent;
+    if (!confirm(`确认计提 ${total}？\nFY{{ end.year }} 的净利会减少 ${total}，应付款增加 ${total}。\n请先和会计师确认。`)) return;
+    const accounts = {};
+    document.querySelectorAll('#peopleBody tr[data-user]').forEach(tr => {
+        accounts[tr.dataset.user] = tr.querySelector('.account').value;
+    });
+    sendJson('{{ url_for("ledger_routes.commission_accrual_post") }}', {
+        excluded: [...document.querySelectorAll('.project:not(:checked)')].map(c => c.value),
+        accounts: accounts,
+        expected_total: total
+    });
+}
+{% endif %}
+</script>
+{% endblock %}

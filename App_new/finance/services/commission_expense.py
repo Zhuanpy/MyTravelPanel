@@ -2,7 +2,7 @@
 """结算单提成 → 运营费用单
 
 创建结算单        每个员工生成一张「待支付」费用单
-标记公司已结算    费用单变「已付款」
+标记公司已结算    费用单变「已付款」，可以只付其中几个员工
 撤回标记          变回「待支付」
 撤销结算单        费用单取消并冲销
 
@@ -81,42 +81,69 @@ def create_batch_expenses(batch, person_rows, expense_date, user, accounts=None)
     return created, skipped
 
 
-def pay_batch_expenses(batch, paid_date, user):
-    """结算单的待支付费用单全部付款，返回费用单列表"""
-    expenses = get_batch_expenses(batch.id)
-    for expense in expenses:
-        expense_posting.pay(expense, paid_date, user)
-    return expenses
+def match_person_expenses(person_rows, expenses):
+    """给每个员工行挂上对应的费用单（row['expense']，没有则为 None）
+
+    先按姓名对；员工后来改过名的对不上，再按金额对。
+    """
+    rest = list(expenses)
+    for row in person_rows:
+        row['expense'] = next((e for e in rest if e.payee_name == row['name']), None)
+        if row['expense']:
+            rest.remove(row['expense'])
+    for row in person_rows:
+        if row['expense'] is None and row['total_profit'] > 0:
+            amount = Decimal(str(row['total_profit'])).quantize(Decimal('0.01'))
+            row['expense'] = next((e for e in rest if e.amount == amount), None)
+            if row['expense']:
+                rest.remove(row['expense'])
 
 
-def create_and_pay(batch, person_rows, paid_date, user, accounts=None):
-    """旧结算单没有费用单：标记付款时补生成并直接付款"""
+def create_for_payout(batch, person_rows, paid_date, user, accounts=None):
+    """旧结算单没有费用单：标记付款前给全部员工补生成（待支付）"""
     if paid_date < expense_posting.current_fiscal_year_start():
         raise ValueError('付款日期在以前财年，不能自动记账。'
-                         '以前发过的提成请取消勾选「生成运营费用」，只做标记')
+                         '以前发过的提成请选择只做标记，不生成费用单')
     created, skipped = create_batch_expenses(batch, person_rows, paid_date, user, accounts)
     if not created:
         raise ValueError('这张结算单没有可发放的提成（员工合计为 0），请先核对利润分配；'
-                         '只想做标记的话，取消勾选「生成运营费用」')
-    pay_batch_expenses(batch, paid_date, user)
+                         '也可以选择只做标记，不生成费用单')
     return created, skipped
 
 
-def change_payment_date(batch, paid_date, user):
-    """修改付款日期：冲销原付款，按新日期重付。返回改动张数"""
-    expenses = [e for e in get_batch_expenses(batch.id) if e.paid_date != paid_date]
+def pay_expenses(expenses, paid_date, user, amount=None):
+    """付掉指定的待支付费用单，返回本次付款合计
+
+    amount 只付一部分，只能用于单张；不传就付清。
+    """
+    if amount is not None and len(expenses) != 1:
+        raise ValueError('一次只能给一个员工付部分金额')
+    total = Decimal('0')
     for expense in expenses:
+        if expense.status != 'confirmed':
+            raise ValueError(f'{expense.payee_name} 已经标记过已结算，请刷新页面')
+        this_time = expense.unpaid_amount if amount is None else amount
+        expense_posting.pay(expense, paid_date, user, this_time)
+        total += this_time
+    return total
+
+
+def change_payment_date(expenses, paid_date, user):
+    """修改付款日期：冲销原付款，按新日期重付。返回改动张数"""
+    changed = [e for e in expenses if e.paid_date != paid_date]
+    for expense in changed:
+        if len(expense_posting.get_payments(expense)) > 1:
+            raise ValueError(f'{expense.payee_name} 是分几次付的，不能统一改日期，请撤回后重新登记')
+        paid = expense.paid_total
         expense_posting.undo_pay(expense, user, '付款日期修改')
-        expense_posting.pay(expense, paid_date, user)
-    return len(expenses)
+        expense_posting.pay(expense, paid_date, user, paid)
+    return len(changed)
 
 
-def undo_batch_payment(batch_id, user):
-    """撤回发放标记，费用单变回待支付。返回张数"""
-    expenses = get_batch_expenses(batch_id)
+def undo_payment(expenses, user):
+    """撤回发放标记，费用单变回待支付"""
     for expense in expenses:
         expense_posting.undo_pay(expense, user, '撤回公司结算标记')
-    return len(expenses)
 
 
 def cancel_batch_expenses(batch_id, user):

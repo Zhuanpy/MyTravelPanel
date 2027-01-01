@@ -1804,13 +1804,14 @@ def operating_expense_export():
         rows.append([
             e.expense_number,
             e.expense_date,
-            e.cash_date if e.status == 'paid' else None,
+            e.cash_date if e.paid_total else None,
             e.expense_account.code if e.expense_account else '',
             e.expense_account.name if e.expense_account else '',
             e.description or '',
             e.payee_name or '',
             e.currency,
             float(e.amount or 0),
+            float(e.paid_total),
             e.payment_method_display,
             f'{e.bank_account.code} {e.bank_account.name}' if e.bank_account else '',
             e.payment_reference or '',
@@ -1822,7 +1823,7 @@ def operating_expense_export():
 
     # 不同币种不能相加，按币种各出一行合计
     total_rows = [
-        ['Total 合计', None, None, '', '', '不含已取消 Excl. cancelled', '', cur, float(amount), '', '', '', '', '']
+        ['Total 合计', None, None, '', '', '不含已取消 Excl. cancelled', '', cur, float(amount), None, '', '', '', '', '']
         for cur, amount in sorted(totals.items())
     ]
     columns = [
@@ -1835,6 +1836,7 @@ def operating_expense_export():
         ('收款方 Payee', 26, None),
         ('币种 Currency', 14, None),
         ('金额 Amount', 15, '#,##0.00'),
+        ('已付 Paid', 15, '#,##0.00'),
         ('付款方式 Method', 24, None),
         ('付款账户 Bank Account', 30, None),
         ('付款参考号 Reference', 24, None),
@@ -1918,7 +1920,9 @@ def operating_expense_detail(expense_id):
     from App_new.finance.models.operating_expense import OperatingExpense
 
     expense = OperatingExpense.query.get_or_404(expense_id)
-    return render_template('finance/ledger/operating_expense_detail.html', expense=expense)
+    from App_new.finance.services.expense_posting import get_payments
+    return render_template('finance/ledger/operating_expense_detail.html', expense=expense,
+                           payments=get_payments(expense))
 
 
 @ledger_blue.route('/operating-expenses/<int:expense_id>/edit', methods=['GET', 'POST'])
@@ -2018,26 +2022,57 @@ def operating_expense_confirm(expense_id):
 @staff_only
 @csrf.exempt
 def operating_expense_pay(expense_id):
-    """待支付的费用单付款：借 其他应付款 / 贷 银行"""
+    """待支付的费用单付款：借 其他应付款 / 贷 银行；amount 可只付一部分"""
     from App_new.finance.models.operating_expense import OperatingExpense
     from App_new.finance.services import expense_posting
 
-    expense = OperatingExpense.query.get_or_404(expense_id)
+    # 锁住这张单，避免连点两次重复付款
+    expense = OperatingExpense.query.filter_by(id=expense_id).with_for_update().first_or_404()
     if expense.settlement_batch_id:
         return jsonify({'success': False, 'message': '该费用单由结算单生成，请到结算单页面点「标记公司已结算」'})
 
     try:
-        raw = (request.get_json(silent=True) or {}).get('paid_date') or ''
+        data = request.get_json(silent=True) or {}
+        raw = data.get('paid_date') or ''
         try:
             paid_date = datetime.strptime(raw, '%Y-%m-%d').date()
         except ValueError:
             raise ValueError('付款日期格式应为 YYYY-MM-DD')
-        expense_posting.pay(expense, paid_date, current_user.email if current_user else 'system')
+        amount = None
+        if data.get('amount') not in (None, ''):
+            try:
+                amount = Decimal(str(data['amount'])).quantize(Decimal('0.01'))
+            except ArithmeticError:
+                raise ValueError('付款金额格式不正确')
+        expense_posting.pay(expense, paid_date, current_user.email if current_user else 'system', amount)
         db.session.commit()
-        return jsonify({'success': True, 'message': '已付款并生成日记账分录'})
+        message = ('已付清并生成日记账分录' if expense.status == 'paid'
+                   else f'已记录付款，还有 {expense.unpaid_amount:.2f} 未付')
+        return jsonify({'success': True, 'message': message})
     except Exception as e:
         db.session.rollback()
         logger.error(f"运营费用付款失败: {e}")
+        return jsonify({'success': False, 'message': str(e)})
+
+
+@ledger_blue.route('/operating-expenses/<int:expense_id>/unpay', methods=['POST'])
+@login_required
+@staff_only
+@csrf.exempt
+def operating_expense_unpay(expense_id):
+    """撤回费用单的全部付款，变回待支付"""
+    from App_new.finance.models.operating_expense import OperatingExpense
+    from App_new.finance.services import expense_posting
+
+    expense = OperatingExpense.query.filter_by(id=expense_id).with_for_update().first_or_404()
+    if expense.settlement_batch_id:
+        return jsonify({'success': False, 'message': '该费用单由结算单生成，请到结算单页面撤回'})
+    try:
+        expense_posting.undo_pay(expense, current_user.email if current_user else 'system', '撤回付款')
+        db.session.commit()
+        return jsonify({'success': True, 'message': '付款已撤回，费用单变回待支付'})
+    except Exception as e:
+        db.session.rollback()
         return jsonify({'success': False, 'message': str(e)})
 
 
@@ -2066,6 +2101,103 @@ def operating_expense_cancel(expense_id):
     except Exception as e:
         db.session.rollback()
         return jsonify({'success': False, 'message': str(e)})
+
+
+# ==================== 年底提成计提 ====================
+
+@ledger_blue.route('/commission-accrual')
+@login_required
+@staff_only
+def commission_accrual():
+    """年底提成计提：记账前是预览，记账后显示当时存下的明细"""
+    from App_new.finance.models.commission_accrual import CommissionAccrual
+    from App_new.finance.services import commission_accrual as service
+
+    start, end = service.last_fiscal_year()
+    accrual = service.get_active_accrual(end)
+    preview = None if accrual else service.build_preview(start, end)
+    history = CommissionAccrual.query.order_by(CommissionAccrual.id.desc()).limit(20).all()
+    return render_template('finance/ledger/commission_accrual.html',
+                           start=start, end=end, accrual=accrual, preview=preview, history=history,
+                           people=service.summarize_staff(preview['rows']) if preview else [])
+
+
+@ledger_blue.route('/commission-accrual/export')
+@login_required
+@staff_only
+def commission_accrual_export():
+    """导出计提明细：传 id 导出已记账的，不传导出当前预览"""
+    from App_new.finance.models.commission_accrual import CommissionAccrual
+    from App_new.finance.services import commission_accrual as service
+    from App_new.utils.excel_export import send_table_as_excel
+
+    accrual_id = request.args.get('id', type=int)
+    if accrual_id:
+        accrual = CommissionAccrual.query.get_or_404(accrual_id)
+        year, label = accrual.year_end.year, 'Posted' if accrual.status == 'posted' else 'Cancelled'
+        rows = [[x.hid, x.order_type, x.basis, float(x.year_share), x.staff_name, x.account_code,
+                 float(x.amount), ''] for x in accrual.lines]
+    else:
+        start, end = service.last_fiscal_year()
+        year, label = end.year, 'Preview'
+        rows = [[r['hid'], r['order_type'], r['basis'], float(r['share']), s['name'], '',
+                 float(s['amount']), '；'.join(r['notes'])]
+                for r in service.build_preview(start, end)['rows'] for s in r['staff']]
+    columns = [
+        ('项目 HID', 12, None), ('订单类型 Type', 18, None), ('依据 Basis', 12, None),
+        ('本财年比例 FY Share', 20, '0.00%'), ('员工 Staff', 22, None), ('科目 Account', 14, None),
+        ('计提金额 Accrual (SGD)', 22, '#,##0.00'), ('备注 Notes', 50, None),
+    ]
+    return send_table_as_excel(
+        f'Commission_Accrual_FY{year}_{label}_{datetime.now():%Y%m%d}.xlsx', f'FY{year}', columns, rows,
+        [['合计 Total', '', '', None, '', '', round(sum(r[6] for r in rows), 2), '']])
+
+
+@ledger_blue.route('/commission-accrual/post', methods=['POST'])
+@login_required
+@staff_only
+def commission_accrual_post():
+    """确认计提并记账"""
+    from App_new.finance.services import commission_accrual as service
+
+    data = request.get_json(silent=True) or {}
+    try:
+        try:
+            excluded = [int(x) for x in data.get('excluded') or []]
+            expected = Decimal(str(data.get('expected_total'))).quantize(Decimal('0.01'))
+        except (TypeError, ValueError, ArithmeticError):
+            raise ValueError('参数不正确，请刷新页面重试')
+        accrual = service.post_accrual(excluded, data.get('accounts') or {}, expected,
+                                       current_user.email if current_user else 'system')
+        db.session.commit()
+        return jsonify({'success': True, 'message': f'已计提 {accrual.total_amount:.2f}，并在次日自动冲回'})
+    except ValueError as e:
+        db.session.rollback()
+        return jsonify({'success': False, 'message': str(e)}), 400
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"提成计提失败: {e}")
+        return jsonify({'success': False, 'message': f'计提失败: {e}'}), 500
+
+
+@ledger_blue.route('/commission-accrual/<int:accrual_id>/cancel', methods=['POST'])
+@login_required
+@staff_only
+def commission_accrual_cancel(accrual_id):
+    """撤回计提"""
+    from App_new.finance.services import commission_accrual as service
+
+    try:
+        service.cancel_accrual(accrual_id, current_user.email if current_user else 'system')
+        db.session.commit()
+        return jsonify({'success': True, 'message': '计提已撤回，两笔分录都已冲销'})
+    except ValueError as e:
+        db.session.rollback()
+        return jsonify({'success': False, 'message': str(e)}), 400
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"撤回提成计提失败: {e}")
+        return jsonify({'success': False, 'message': f'撤回失败: {e}'}), 500
 
 
 # ==================== 发票付款状态同步 ====================

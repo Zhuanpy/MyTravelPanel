@@ -3,7 +3,7 @@
 
 草稿   draft      不记账
 待支付 confirmed  借 费用科目 / 贷 2300 其他应付款   （费用日期）
-已付款 paid       借 2300 / 贷 银行                 （付款日期）
+已付款 paid       借 2300 / 贷 银行                 （付款日期，可分几次，付清才变已付款）
                   草稿直接付款的合并成一笔：借 费用科目 / 贷 银行
 已取消 cancelled  冲销全部有效分录
 
@@ -81,14 +81,24 @@ def confirm_paid(expense, user):
     _post(expense, user)
 
 
-def pay(expense, paid_date, user):
-    """待支付 → 已付款"""
+def get_payments(expense):
+    """仍有效的付款分录，一次付款一条"""
+    return [e for e in _active_entries(expense) if (e.source_number or '').startswith(PAY_PREFIX)]
+
+
+def pay(expense, paid_date, user, amount=None):
+    """付款。amount 不传就付清剩余；付一部分时仍是待支付，付清才变已付款"""
     if expense.status != 'confirmed':
         raise ValueError('只能对待支付的费用单付款')
     if paid_date > date.today():
         raise ValueError('付款日期不能晚于今天')
     if paid_date < current_fiscal_year_start():
         raise ValueError('付款日期在以前财年，不能自动记账')
+
+    remaining = expense.unpaid_amount
+    amount = remaining if amount is None else amount
+    if not 0 < amount <= remaining:
+        raise ValueError(f'付款金额要大于 0，且不能超过未付的 {remaining:.2f}')
 
     payable = ChartOfAccount.get_by_code('2300')
     bank_id = expense.bank_account_id
@@ -103,43 +113,58 @@ def pay(expense, paid_date, user):
         entry_date=paid_date,
         source_type='operating_expense',
         source_id=expense.id,
-        source_number=f'{PAY_PREFIX}{expense.expense_number}',
+        source_number=_next_payment_number(expense),
         description=f'Payment - {expense.description}',
         currency=expense.currency or 'SGD',
-        total_amount=expense.amount,
+        total_amount=amount,
         status='posted',
         posted_at=datetime.utcnow(),
         posted_by=user,
         created_by=user
     )
     entry.lines.append(JournalEntryLine(
-        line_no=1, account_id=payable.id, debit=expense.amount, credit=Decimal('0'),
+        line_no=1, account_id=payable.id, debit=amount, credit=Decimal('0'),
         memo=expense.description))
     entry.lines.append(JournalEntryLine(
-        line_no=2, account_id=bank_id, debit=Decimal('0'), credit=expense.amount,
+        line_no=2, account_id=bank_id, debit=Decimal('0'), credit=amount,
         memo=f'Payment for {expense.description}'))
     db.session.add(entry)
     db.session.flush()
-    expense.status = 'paid'
-    expense.paid_date = paid_date
+    expense.paid_date = max(paid_date, expense.paid_date) if expense.paid_amount else paid_date
+    expense.paid_amount = (expense.paid_amount or Decimal('0')) + amount
+    if expense.paid_amount == expense.amount:
+        expense.status = 'paid'
+
+
+def _next_payment_number(expense):
+    """第一次 PAY-单号，之后 PAY-单号-2、-3……"""
+    count = JournalEntry.query.filter(
+        JournalEntry.source_type == 'operating_expense',
+        JournalEntry.source_id == expense.id,
+        JournalEntry.source_number.like(f'{PAY_PREFIX}%')
+    ).count()
+    return f'{PAY_PREFIX}{expense.expense_number}' + (f'-{count + 1}' if count else '')
 
 
 def undo_pay(expense, user, reason):
-    """已付款 → 待支付，只冲付款分录"""
+    """撤回全部付款 → 待支付，只冲付款分录"""
     _ensure_not_matched(expense)
-    payments = [e for e in _active_entries(expense) if (e.source_number or '').startswith(PAY_PREFIX)]
-    if expense.status != 'paid' or not payments:
+    payments = get_payments(expense)
+    if expense.status not in ('confirmed', 'paid') or not payments:
         raise ValueError(f'费用单 {expense.expense_number} 没有可撤回的付款')
     for entry in payments:
         _reverse(entry, user, reason)
     expense.status = 'confirmed'
     expense.paid_date = None
+    expense.paid_amount = None
 
 
 def change_account(expense, account, user):
     """待支付的费用单换科目：冲销原计提，按新科目重记"""
     if expense.status != 'confirmed':
         raise ValueError('只有待支付的费用单可以改科目')
+    if expense.paid_amount:
+        raise ValueError('已经付了一部分，请先撤回付款再改科目')
     if expense.expense_account_id == account.id:
         return
     if expense.expense_date < current_fiscal_year_start():
@@ -153,7 +178,10 @@ def change_account(expense, account, user):
 def cancel(expense, user, reason):
     """取消费用单，冲销全部有效分录（付款和计提）"""
     _ensure_not_matched(expense)
+    if expense.status == 'confirmed' and expense.paid_amount:
+        raise ValueError(f'费用单 {expense.expense_number} 已经付了一部分，请先撤回付款')
     for entry in _active_entries(expense):
         _reverse(entry, user, reason)
     expense.status = 'cancelled'
     expense.paid_date = None
+    expense.paid_amount = None

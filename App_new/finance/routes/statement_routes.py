@@ -8,7 +8,8 @@ from App_new.exts import csrf, db
 from App_new.utils.decorators import staff_only
 from App_new.utils.report_utils import get_report_headers_string
 from App_new.finance.services.soa_service import SOAService
-from datetime import datetime
+from datetime import datetime, timedelta
+from decimal import Decimal
 import os
 import tempfile
 import pandas as pd
@@ -711,8 +712,6 @@ def performance_settlement():
         # 筛选参数
         filter_consultant = request.args.get('filter_consultant', '')
         filter_sales_consultant = request.args.get('filter_sales_consultant', '')
-        filter_book_date_from = request.args.get('filter_book_date_from', '')
-        filter_book_date_to = request.args.get('filter_book_date_to', '')
         filter_is_count_performance = request.args.get('filter_is_count_performance', '')
         filter_balance = request.args.get('filter_balance', '')
         filter_can_settle = request.args.get('filter_can_settle', '')
@@ -725,7 +724,6 @@ def performance_settlement():
         # 使用辅助函数构建查询
         query = build_performance_settlement_query(
             search, filter_consultant, filter_sales_consultant,
-            filter_book_date_from, filter_book_date_to,
             filter_is_count_performance, filter_balance,
             filter_can_settle, filter_order_type,
             filter_settleable_from, filter_settleable_to,
@@ -953,8 +951,7 @@ def performance_settlement():
                              search=search,
                              filter_consultant=filter_consultant,
                              filter_sales_consultant=filter_sales_consultant,
-                             filter_book_date_from=filter_book_date_from,
-                             filter_book_date_to=filter_book_date_to,
+                             date_presets=_date_presets(),
                              filter_is_count_performance=filter_is_count_performance,
                              filter_balance=filter_balance,
                              filter_can_settle=filter_can_settle,
@@ -1066,7 +1063,7 @@ def _estimate_unsettled(query):
 def _settleable_date_subquery():
     """「可结算日」子查询：header_id -> 最后一项结算条件达成的日期
 
-    系统里没有「可结算日期」这个字段，can_settle 是每次查询实时算的布尔条件，
+    系统里没有「收付完成日期」这个字段，can_settle 是每次查询实时算的布尔条件，
     不落库。但这个日期可以推导出来——它就是三件事里最晚发生的那一件：
         最后一张未作废发票的日期 / 最后一笔已付 EO 的付款日 / 最后一笔已确认收款的收款日
 
@@ -1104,8 +1101,25 @@ def _settleable_date_subquery():
     ).group_by(combined.c.header_id).subquery()
 
 
+def _date_presets():
+    """日期筛选的快捷区间：[(名称, 开始, 结束)]"""
+    from App_new.finance.routes.ledger_routes import fiscal_year_start
+
+    today = datetime.now().date()
+    month_start = today.replace(day=1)
+    last_month_end = month_start - timedelta(days=1)
+    next_month_start = (month_start + timedelta(days=32)).replace(day=1)
+    fy_start = fiscal_year_start(today)
+    ranges = [
+        ('上个月', last_month_end.replace(day=1), last_month_end),
+        ('本月', month_start, next_month_start - timedelta(days=1)),
+        ('本财年', fy_start, fy_start.replace(year=fy_start.year + 1) - timedelta(days=1)),
+        ('上财年', fy_start.replace(year=fy_start.year - 1), fy_start - timedelta(days=1)),
+    ]
+    return [(name, start.isoformat(), end.isoformat()) for name, start, end in ranges]
+
+
 def build_performance_settlement_query(search, filter_consultant, filter_sales_consultant,
-                                       filter_book_date_from, filter_book_date_to,
                                        filter_is_count_performance, filter_balance,
                                        filter_can_settle='', filter_order_type='',
                                        filter_settleable_from='', filter_settleable_to='',
@@ -1113,8 +1127,12 @@ def build_performance_settlement_query(search, filter_consultant, filter_sales_c
     """构建业绩结算查询的辅助函数（基于ProjectHeader）"""
     from App_new.business.projects.models.project import ProjectHeader, CustomerCompany
 
+    # 收付完成日期只对「可结算」「已结算」有意义，页面也只在这两个标签页显示；
+    # 其它标签页忽略它，免得网址里残留的条件在看不见的情况下生效
+    if filter_is_count_performance != 'true' and filter_can_settle != 'true':
+        filter_settleable_from = filter_settleable_to = ''
+
     has_filters = (filter_consultant or filter_sales_consultant or
-                  filter_book_date_from or filter_book_date_to or
                   filter_is_count_performance != '' or filter_balance != '' or
                   filter_can_settle != '' or filter_order_type != '' or
                   filter_settleable_from or filter_settleable_to or
@@ -1154,13 +1172,6 @@ def build_performance_settlement_query(search, filter_consultant, filter_sales_c
         query = query.filter(
             sa_func.find_in_set(str(filter_sales_consultant), ProjectHeader.salesperson_ids) > 0
         )
-
-    # 日期筛选（使用created_at）
-    if filter_book_date_from:
-        query = query.filter(ProjectHeader.created_at >= filter_book_date_from)
-
-    if filter_book_date_to:
-        query = query.filter(ProjectHeader.created_at <= filter_book_date_to + ' 23:59:59')
 
     # 结算状态筛选
     if filter_is_count_performance != '':
@@ -1220,7 +1231,7 @@ def build_performance_settlement_query(search, filter_consultant, filter_sales_c
                              func.coalesce(selling_subq.c.total_selling, 0) - func.coalesce(receipt_subq.c.total_received, 0) > 0
                          )
 
-    # 可结算日期筛选（推导值：最后一项结算条件达成日）
+    # 收付完成日期筛选（推导值：最后一项结算条件达成日）
     if filter_settleable_from or filter_settleable_to:
         sd = _settleable_date_subquery()
         query = query.outerjoin(sd, ProjectHeader.id == sd.c.header_id)
@@ -1361,13 +1372,11 @@ def performance_settlement_export():
         search = request.args.get('search', '')
         filter_consultant = request.args.get('filter_consultant', '')
         filter_sales_consultant = request.args.get('filter_sales_consultant', '')
-        filter_book_date_from = request.args.get('filter_book_date_from', '')
-        filter_book_date_to = request.args.get('filter_book_date_to', '')
         filter_is_count_performance = request.args.get('filter_is_count_performance', '')
         filter_balance = request.args.get('filter_balance', '')
         filter_can_settle = request.args.get('filter_can_settle', '')
         filter_order_type = request.args.get('filter_order_type', '')
-        # 可结算日期筛选也要带上，否则导出的行数与页面显示的不一致
+        # 收付完成日期筛选也要带上，否则导出的行数与页面显示的不一致
         filter_settleable_from = request.args.get('filter_settleable_from', '')
         filter_settleable_to = request.args.get('filter_settleable_to', '')
         filter_invoice_from = request.args.get('filter_invoice_from', '')
@@ -1376,7 +1385,6 @@ def performance_settlement_export():
         # 构建查询
         query = build_performance_settlement_query(
             search, filter_consultant, filter_sales_consultant,
-            filter_book_date_from, filter_book_date_to,
             filter_is_count_performance, filter_balance,
             filter_can_settle, filter_order_type,
             filter_settleable_from, filter_settleable_to,
@@ -1698,13 +1706,11 @@ def batch_settle_all_filtered():
             filters.get('search', ''),
             filters.get('filter_consultant', ''),
             filters.get('filter_sales_consultant', ''),
-            filters.get('filter_book_date_from', ''),
-            filters.get('filter_book_date_to', ''),
             filters.get('filter_is_count_performance', ''),
             filters.get('filter_balance', ''),
             filters.get('filter_can_settle', ''),
             filters.get('filter_order_type', ''),
-            # 可结算日期筛选也必须带上：漏传的话「全部筛选结果-结算」
+            # 收付完成日期筛选也必须带上：漏传的话「全部筛选结果-结算」
             # 会结算比页面显示更多的项目
             filters.get('filter_settleable_from', ''),
             filters.get('filter_settleable_to', ''),
@@ -1826,8 +1832,24 @@ def settlement_batch_list():
     pagination = query.paginate(page=page, per_page=per_page, error_out=False)
     batches = pagination.items
 
+    # 批量标记已结算时要区分：有费用单的直接付款，旧结算单没有的要问要不要补生成
+    from App_new.finance.models.operating_expense import OperatingExpense
+    from App_new.finance.routes.ledger_routes import fiscal_year_start
+    payout_progress = {}
+    for e in OperatingExpense.query.filter(
+        OperatingExpense.settlement_batch_id.in_([b.id for b in batches] or [-1]),
+        OperatingExpense.status != 'cancelled'
+    ):
+        row = payout_progress.setdefault(e.settlement_batch_id, {'paid': 0, 'total': 0, 'unpaid': 0, 'started': False})
+        row['total'] += 1
+        row['paid'] += e.status == 'paid'
+        row['unpaid'] += e.unpaid_amount
+        row['started'] = row['started'] or e.paid_total > 0
+
     return render_template('finance/statement/settlement_batch_list.html',
                          batches=batches,
+                         payout_progress=payout_progress,
+                         fiscal_start=fiscal_year_start(datetime.now().date()).isoformat(),
                          pagination=pagination,
                          search=search)
 
@@ -1957,6 +1979,18 @@ def _build_batch_report(batch_id):
         'company': round(sum(float(p.company_profit or 0) for p in all_projects), 2),
     }
 
+    # 按订单类型汇总（整张结算单），从小单排到大单，没有类型的放最后
+    type_map = {}
+    for p in all_projects:
+        row = type_map.setdefault(p.order_type or '', {
+            'order_type': p.order_type or '', 'projects': 0, 'pl': 0, 'staff': 0, 'company': 0})
+        row['projects'] += 1
+        row['pl'] += finance_data.get(p.id, {}).get('total_pl', 0)
+        row['staff'] += float(p.operator_profit or 0) + float(p.sales_profit or 0)
+        row['company'] += float(p.company_profit or 0)
+    type_order = {'小单': 0, '小单-中单过渡': 1, '中单': 2, '中单-大单过渡': 3, '大单': 4, '': 9}
+    type_rows = sorted(type_map.values(), key=lambda r: (type_order.get(r['order_type'], 5), r['order_type']))
+
     # 解析全部项目的操作员/业务员显示名称（导出要用整份）
     all_staff_display = _resolve_project_staff_display(all_projects, staff_name_map)
 
@@ -1967,6 +2001,7 @@ def _build_batch_report(batch_id):
         'person_rows': person_rows,
         'staff_total_profit': staff_total_profit,
         'project_totals': project_totals,
+        'type_rows': type_rows,
         'staff_display': all_staff_display,
         'staff_name_map': staff_name_map,
     }
@@ -1978,13 +2013,16 @@ def _build_batch_report(batch_id):
 def settlement_batch_detail(batch_id):
     """结算单详情页面"""
     from App_new.finance.routes.ledger_routes import fiscal_year_start
-    from App_new.finance.services.commission_expense import get_batch_expenses
+    from App_new.finance.services.commission_expense import get_batch_expenses, match_person_expenses
 
     report = _build_batch_report(batch_id)
     batch = report['batch']
     all_projects = report['all_projects']
     finance_data = report['finance_data']
     person_rows = report['person_rows']
+    # 每个员工一张费用单，付款状态按人显示
+    payout_expenses = get_batch_expenses(batch.id)
+    match_person_expenses(person_rows, payout_expenses)
     staff_total_profit = report['staff_total_profit']
     project_totals = report['project_totals']
     staff_name_map = report['staff_name_map']
@@ -2050,12 +2088,27 @@ def settlement_batch_detail(batch_id):
                          person_rows=person_rows,
                          staff_total_profit=staff_total_profit,
                          project_totals=project_totals,
+                         type_rows=report['type_rows'],
                          project_pagination=project_pagination,
                          operator_options=operator_options,
                          salesperson_options=salesperson_options,
                          project_staff_display=project_staff_display,
-                         payout_expenses=get_batch_expenses(batch.id),
+                         payout_expenses=payout_expenses,
+                         payout_label=_payout_label(batch),
                          fiscal_start=fiscal_year_start(datetime.now().date()).isoformat())
+
+
+def _payout_label(batch, with_date=False):
+    """公司结算状态文字：已结算 / 部分已结算 1/2 / 未结算"""
+    from App_new.finance.services.commission_expense import get_batch_expenses
+
+    if batch.is_paid_out:
+        return '已结算' + (f' {batch.payout_date:%Y-%m-%d}' if with_date and batch.payout_date else '')
+    expenses = get_batch_expenses(batch.id)
+    if not any(e.paid_total for e in expenses):
+        return '未结算'
+    paid = sum(1 for e in expenses if e.status == 'paid')
+    return f'部分已结算 {paid}/{len(expenses)}'
 
 
 def _batch_report_rows(report):
@@ -2068,7 +2121,7 @@ def _batch_report_rows(report):
         ('结算人', batch.settled_by or '-'),
         ('项目数', batch.project_count),
         ('状态', '已确认' if batch.status == 'confirmed' else '已撤销'),
-        ('公司结算', '已结算' if batch.is_paid_out else '未结算'),
+        ('公司结算', _payout_label(batch)),
         ('公司结算日期', batch.payout_date.strftime('%Y-%m-%d') if batch.payout_date else '-'),
         ('公司结算操作人', batch.payout_by or '-'),
         ('公司结算备注', batch.payout_remarks or '-'),
@@ -2320,7 +2373,7 @@ def settlement_batch_export_pdf(batch_id):
                             topMargin=12 * mm, bottomMargin=12 * mm,
                             title='结算单 %s' % batch.batch_number)
 
-    payout = '已结算 %s' % batch.payout_date.strftime('%Y-%m-%d') if batch.is_paid_out else '未结算'
+    payout = _payout_label(batch, with_date=True)
     story = [
         Paragraph('结算单 %s' % batch.batch_number, title_style),
         Paragraph('结算日期 %s ｜ 结算人 %s ｜ 项目数 %s ｜ 状态 %s ｜ 公司结算 %s' % (
@@ -2366,7 +2419,9 @@ def settlement_batch_cancel(batch_id):
         from App_new.finance.models.settlement_batch import SettlementBatch
         from App_new.business.projects.models.project import ProjectHeader
 
-        batch = SettlementBatch.query.get_or_404(batch_id)
+        from App_new.finance.services.commission_expense import cancel_batch_expenses, get_batch_expenses
+
+        batch = SettlementBatch.query.filter_by(id=batch_id).with_for_update().first_or_404()
         if batch.status == 'cancelled':
             return jsonify({'success': False, 'message': '该结算单已撤销'}), 400
 
@@ -2376,6 +2431,14 @@ def settlement_batch_cancel(batch_id):
             return jsonify({
                 'success': False,
                 'message': '该结算单已标记为「公司已结算」（分成已发放），请先撤回该标记再撤销结算单'
+            }), 400
+
+        # 只付了其中几个员工的也一样
+        paid_names = [e.payee_name for e in get_batch_expenses(batch_id) if e.paid_total]
+        if paid_names:
+            return jsonify({
+                'success': False,
+                'message': f'{"、".join(paid_names)} 的提成已标记为已结算，请先撤回再撤销结算单'
             }), 400
 
         # 回退所有关联项目的结算状态
@@ -2389,7 +2452,6 @@ def settlement_batch_cancel(batch_id):
             project.settlement_batch_id = None
 
         # 待支付的提成费用单一起取消并冲销
-        from App_new.finance.services.commission_expense import cancel_batch_expenses
         cancelled_expenses = cancel_batch_expenses(
             batch_id, current_user.username if current_user else 'unknown')
 
@@ -2410,12 +2472,164 @@ def settlement_batch_cancel(batch_id):
         }), 500
 
 
+def _parse_payout_date(raw):
+    """空值取当前时间；只给了日期就补 00:00"""
+    if not raw:
+        return datetime.now()
+    for fmt in ('%Y-%m-%dT%H:%M', '%Y-%m-%d %H:%M:%S', '%Y-%m-%d %H:%M', '%Y-%m-%d'):
+        try:
+            return datetime.strptime(raw, fmt)
+        except ValueError:
+            continue
+    raise ValueError('日期格式无法识别：%s' % raw)
+
+
+def _pick_expenses(batch_id, expenses, user_ids):
+    """取指定员工的费用单；user_ids 为 None 表示全部"""
+    from App_new.finance.services.commission_expense import match_person_expenses
+
+    if user_ids is None:
+        return list(expenses)
+    rows = _build_batch_report(batch_id)['person_rows']
+    match_person_expenses(rows, expenses)
+    picked = {r['user_id']: r['expense'] for r in rows if r['expense']}
+    if not user_ids or any(uid not in picked for uid in user_ids):
+        raise ValueError('所选员工没有可结算的提成，请刷新页面重试')
+    return [picked[uid] for uid in user_ids]
+
+
+def _sync_batch_payout(batch, operator):
+    """有费用单的结算单：全部员工付清才算已结算，日期取最后一笔付款"""
+    from App_new.finance.services.commission_expense import get_batch_expenses
+
+    expenses = get_batch_expenses(batch.id)
+    if expenses and all(e.status == 'paid' for e in expenses):
+        batch.payout_status = 'paid'
+        batch.payout_date = datetime.combine(max(e.cash_date for e in expenses), datetime.min.time())
+        batch.payout_by = operator
+    else:
+        batch.payout_status = 'pending'
+        batch.payout_date = None
+        batch.payout_by = None
+
+
+def _mark_batch_paid(batch, payout_date, remarks, operator, create_expense=False, accounts=None,
+                     user_ids=None, amount=None):
+    """标记结算单为公司已结算并付掉提成费用单（不 commit），单张和批量共用
+
+    user_ids 只付这些员工，None 表示把没付的全部付掉；amount 只付一部分，仅限一个员工。
+    返回 (本次付款的费用单列表, 本次付款合计, 是否补生成, 跳过的员工姓名)
+    """
+    from App_new.finance.services.commission_expense import (
+        create_for_payout, get_batch_expenses, pay_expenses)
+
+    if batch.status == 'cancelled':
+        raise ValueError('结算单已撤销，无法标记公司结算')
+    if batch.payout_status == 'paid':
+        raise ValueError('该结算单已标记为公司已结算')
+
+    remarks = (remarks or '').strip() or None
+    generated, skipped = False, []
+    expenses = get_batch_expenses(batch.id)
+    if not expenses and create_expense:
+        # 一次给全部员工生成，只付选中的，其余留作待支付
+        expenses, skipped = create_for_payout(
+            batch, _build_batch_report(batch.id)['person_rows'],
+            payout_date.date(), operator, accounts)
+        generated = True
+
+    if expenses:
+        picked = _pick_expenses(batch.id, expenses, user_ids)
+        if user_ids is None:
+            picked = [e for e in picked if e.status != 'paid']
+        total = pay_expenses(picked, payout_date.date(), operator, amount)
+        db.session.flush()
+        _sync_batch_payout(batch, operator)
+        # 分几次付的，后一次没填备注就保留前面的
+        batch.payout_remarks = remarks or batch.payout_remarks
+        return picked, total, generated, skipped
+
+    if amount is not None:
+        raise ValueError('分次付款需要先生成费用单')
+    # 没有费用单就没有地方记「谁付了」，只能整张标记
+    if user_ids is not None:
+        payable = {r['user_id'] for r in _build_batch_report(batch.id)['person_rows']
+                   if r['total_profit'] > 0}
+        if set(user_ids) != payable:
+            raise ValueError('只做标记、不生成费用单时，必须勾选全部员工')
+    batch.payout_status = 'paid'
+    batch.payout_date = payout_date
+    batch.payout_remarks = remarks
+    batch.payout_by = operator
+    return [], Decimal('0'), False, []
+
+
+@statement_blue.route('/settlement_batches/bulk_payout', methods=['POST'])
+@csrf.exempt
+@login_required
+@staff_only
+def settlement_batch_bulk_payout():
+    """列表页勾选多张结算单，一次标记为公司已结算
+
+    放在同一个事务里：有一张不行就全部不改，避免只做了一半对不上账。
+    """
+    from App_new.finance.models.settlement_batch import SettlementBatch
+
+    current = None
+    try:
+        data = request.get_json(silent=True) or {}
+        try:
+            batch_ids = sorted({int(x) for x in data.get('batch_ids') or []})
+        except (TypeError, ValueError):
+            raise ValueError('结算单参数不正确')
+        if not batch_ids:
+            raise ValueError('请先勾选结算单')
+        if not data.get('payout_date'):
+            raise ValueError('请选择结算日期')
+        payout_date = _parse_payout_date(data['payout_date'])
+        operator = current_user.username if current_user else 'unknown'
+
+        # 按 id 顺序加锁，避免两个人同时操作时重复付款或互相卡住
+        batches = SettlementBatch.query.filter(
+            SettlementBatch.id.in_(batch_ids)
+        ).order_by(SettlementBatch.id).with_for_update().all()
+        if len(batches) != len(batch_ids):
+            raise ValueError('部分结算单不存在，请刷新页面重试')
+
+        expenses, total = [], Decimal('0')
+        for batch in batches:
+            current = batch.batch_number
+            paid, subtotal, _, _ = _mark_batch_paid(
+                batch, payout_date, data.get('remarks'), operator,
+                create_expense=data.get('create_expense') is True)
+            expenses += paid
+            total += subtotal
+        current = None
+
+        db.session.commit()
+        msg = f'{len(batches)} 张结算单已标记为公司已结算'
+        if expenses:
+            msg += f'，{len(expenses)} 张提成费用单已付款，共 {total:.2f}'
+        return jsonify({'success': True, 'message': msg})
+
+    except ValueError as e:
+        db.session.rollback()
+        prefix = f'{current}：' if current else ''
+        return jsonify({'success': False, 'message': f'{prefix}{e}\n所有勾选的结算单都没有改动'}), 400
+
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'success': False, 'message': f'操作失败: {str(e)}'}), 500
+
+
 @statement_blue.route('/settlement_batches/<int:batch_id>/payout', methods=['POST'])
 @csrf.exempt
 @login_required
 @staff_only
 def settlement_batch_payout(batch_id):
     """标记 / 修改 / 撤回「公司结算」（分成是否已发放给员工）
+
+    传 user_ids 只处理这些员工，不传就是整张单；全部员工付清后结算单才算已结算。
 
     与 status 无关：status 管单据是否有效，这里管钱有没有发出去。
 
@@ -2430,9 +2644,7 @@ def settlement_batch_payout(batch_id):
     try:
         from App_new.finance.models.settlement_batch import SettlementBatch
         from App_new.finance.services.commission_expense import (
-            change_payment_date, create_and_pay, get_batch_expenses,
-            pay_batch_expenses, undo_batch_payment)
-        from datetime import datetime
+            change_payment_date, get_batch_expenses, undo_payment)
 
         # 锁住这张单，避免连点两次生成两份费用
         batch = SettlementBatch.query.filter_by(id=batch_id).with_for_update().first_or_404()
@@ -2443,62 +2655,74 @@ def settlement_batch_payout(batch_id):
         if batch.status == 'cancelled':
             return jsonify({'success': False, 'message': '结算单已撤销，无法标记公司结算'}), 400
 
-        def _parse_date(raw):
-            """空值取当前时间；只给了日期就补 00:00"""
-            if not raw:
-                return datetime.now()
-            for fmt in ('%Y-%m-%dT%H:%M', '%Y-%m-%d %H:%M:%S', '%Y-%m-%d %H:%M', '%Y-%m-%d'):
-                try:
-                    return datetime.strptime(raw, fmt)
-                except ValueError:
-                    continue
-            raise ValueError('日期格式无法识别：%s' % raw)
+        user_ids = data.get('user_ids')
+        if user_ids is not None:
+            try:
+                user_ids = sorted({int(x) for x in user_ids})
+            except (TypeError, ValueError):
+                raise ValueError('员工参数不正确')
+            if not user_ids:
+                raise ValueError('请先勾选员工')
 
         if action == 'pay':
-            if batch.payout_status == 'paid':
-                return jsonify({'success': False, 'message': '该结算单已标记为公司已结算'}), 400
-            batch.payout_status = 'paid'
-            batch.payout_date = _parse_date(data.get('payout_date'))
-            batch.payout_remarks = (data.get('remarks') or '').strip() or None
-            batch.payout_by = operator
-            msg = f'结算单 {batch.batch_number} 已标记为公司已结算'
-
-            if get_batch_expenses(batch_id):
-                expenses = pay_batch_expenses(batch, batch.payout_date.date(), operator)
-                msg += f'，{len(expenses)} 张提成费用单已付款，共 {sum(e.amount for e in expenses):.2f}'
-            elif data.get('create_expense'):
-                expenses, skipped = create_and_pay(
-                    batch, _build_batch_report(batch_id)['person_rows'],
-                    batch.payout_date.date(), operator, data.get('accounts'))
-                msg += f'，已生成 {len(expenses)} 张运营费用单，共 {sum(e.amount for e in expenses):.2f}'
+            amount = None
+            if data.get('amount') not in (None, ''):
+                try:
+                    amount = Decimal(str(data['amount'])).quantize(Decimal('0.01'))
+                except ArithmeticError:
+                    raise ValueError('付款金额格式不正确')
+            expenses, total, generated, skipped = _mark_batch_paid(
+                batch, _parse_payout_date(data.get('payout_date')), data.get('remarks'), operator,
+                create_expense=bool(data.get('create_expense')), accounts=data.get('accounts'),
+                user_ids=user_ids, amount=amount)
+            if not expenses:
+                msg = f'结算单 {batch.batch_number} 已标记为公司已结算'
+            else:
+                names = '、'.join(e.payee_name for e in expenses)
+                left = sum(e.unpaid_amount for e in expenses)
+                msg = (f'{names} 本次付款 {total:.2f}，还有 {left:.2f} 未付' if left
+                       else f'{names} 已标记为公司已结算，本次付款 {total:.2f}')
+                if generated:
+                    msg += '，已生成提成费用单'
                 if skipped:
                     msg += f'（{"、".join(skipped)} 合计不大于 0，未生成）'
-
-        elif action == 'update':
-            if batch.payout_status != 'paid':
-                return jsonify({'success': False, 'message': '该结算单尚未标记为公司已结算，无法修改'}), 400
-            batch.payout_date = _parse_date(data.get('payout_date'))
-            batch.payout_remarks = (data.get('remarks') or '').strip() or None
-            # 记录最后一次改动的人，而不是最初标记的人
-            batch.payout_by = operator
-            msg = f'结算单 {batch.batch_number} 的公司结算信息已更新'
-
-            # 付款日期变了，付款分录按新日期重记
-            changed = change_payment_date(batch, batch.payout_date.date(), operator)
-            if changed:
-                msg += f'，{changed} 张提成费用单已改付款日期'
+                if not batch.is_paid_out and not left:
+                    msg += '。还有员工未结算'
 
         else:
-            if batch.payout_status != 'paid':
-                return jsonify({'success': False, 'message': '该结算单尚未标记为公司已结算'}), 400
-            batch.payout_status = 'pending'
-            batch.payout_date = None
-            batch.payout_by = None
-            batch.payout_remarks = None
-            msg = f'结算单 {batch.batch_number} 的公司结算标记已撤回'
-            count = undo_batch_payment(batch_id, operator)
-            if count:
-                msg += f'，{count} 张提成费用单已变回待支付'
+            # 有费用单的按人改，没有费用单的只能整张改
+            expenses = get_batch_expenses(batch_id)
+            picked = [e for e in _pick_expenses(batch_id, expenses, user_ids) if e.paid_total] \
+                if expenses else []
+            if not picked and (expenses or batch.payout_status != 'paid'):
+                return jsonify({'success': False, 'message': '尚未标记为公司已结算，无法修改或撤回'}), 400
+            names = '、'.join(e.payee_name for e in picked) or f'结算单 {batch.batch_number}'
+
+            if action == 'update':
+                new_date = _parse_payout_date(data.get('payout_date'))
+                if picked:
+                    # 付款日期变了，付款分录按新日期重记
+                    change_payment_date(picked, new_date.date(), operator)
+                    db.session.flush()
+                    _sync_batch_payout(batch, operator)
+                else:
+                    batch.payout_date = new_date
+                    # 记录最后一次改动的人，而不是最初标记的人
+                    batch.payout_by = operator
+                batch.payout_remarks = (data.get('remarks') or '').strip() or None
+                msg = f'{names} 的公司结算信息已更新'
+            elif action == 'unpay':
+                undo_payment(picked, operator)
+                db.session.flush()
+                if not any(e.paid_total for e in expenses):
+                    batch.payout_remarks = None
+                # 没有费用单、或还有人没付清，都回到未结算
+                _sync_batch_payout(batch, operator)
+                msg = f'{names} 的公司结算标记已撤回'
+                if picked:
+                    msg += '，提成费用单已变回待支付'
+            else:
+                raise ValueError('不支持的操作')
 
         db.session.commit()
         return jsonify({'success': True, 'message': msg})
