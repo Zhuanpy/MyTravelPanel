@@ -71,6 +71,10 @@ def create_app(config_name=None):
     from .shared.monitoring import init_monitoring
     init_monitoring(app)
 
+    # 全站访问限制：除了登记过的客户页面，其余都要员工登录
+    from .shared.access_guard import init_access_guard
+    init_access_guard(app)
+
     # /favicon.ico 兼容
     @app.route('/favicon.ico')
     def favicon():
