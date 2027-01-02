@@ -1527,8 +1527,8 @@ def save_attachment_file(file, project_id):
         name, ext = os.path.splitext(original_filename)
         unique_filename = f"{name}_{uuid.uuid4().hex[:8]}{ext}"
 
-        # 使用 Flask 的 static_folder 获取正确的绝对路径
-        upload_folder = os.path.join(current_app.static_folder, 'project_attachments', str(project_id))
+        # 放在 static 外面，只能通过下载接口（要员工登录）读取
+        upload_folder = os.path.join(current_app.config['PRIVATE_UPLOADS_PATH'], 'project_attachments', str(project_id))
         if not os.path.exists(upload_folder):
             os.makedirs(upload_folder)
 
@@ -1539,7 +1539,7 @@ def save_attachment_file(file, project_id):
         # 获取文件大小
         file_size = os.path.getsize(file_path)
 
-        # 存储相对于 static 目录的路径，便于跨环境使用
+        # 存储相对路径，便于跨环境使用
         relative_path = os.path.join('project_attachments', str(project_id), unique_filename)
 
         return {
@@ -1634,6 +1634,13 @@ def get_attachment_full_path(attachment):
     """获取附件的完整路径，兼容新旧两种路径格式"""
     stored_path = attachment.file_path
 
+    # 现在的位置：static 外面的内部附件目录
+    relative_path = stored_path.replace('\\', '/').replace('App_new/static/', '')
+    file_path = os.path.join(current_app.config['PRIVATE_UPLOADS_PATH'], relative_path)
+    if os.path.exists(file_path):
+        return file_path
+
+    # 以下是还没搬走的旧文件
     # 新格式：相对路径 (project_attachments/69/xxx.docx)
     file_path = os.path.join(current_app.static_folder, stored_path)
     if os.path.exists(file_path):

@@ -63,6 +63,8 @@ class Config:
     # 文件上传配置
     MAX_CONTENT_LENGTH = 16 * 1024 * 1024  # 16MB
     UPLOAD_FOLDER = os.path.join(os.getcwd(), 'uploads')
+    # 内部附件放在 static 外面：static 由 nginx 直接发出，不检查登录
+    PRIVATE_UPLOADS_PATH = str(Path(__file__).resolve().parent.parent / 'private_uploads')
 
     # 财年起始月份（1-12）。Joyful Escapes 的财年是 9月1日 - 次年8月31日，
     # 所以财务报表的 Year To Date 必须从 9 月起算，不能按自然年 1 月。

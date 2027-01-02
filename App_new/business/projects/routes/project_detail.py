@@ -966,7 +966,7 @@ def send_project_email(project_id):
         temp_files = []  # 保存临时文件路径，发送后删除
         
         if attachment_count > 0:
-            upload_folder = os.path.join(current_app.static_folder, 'uploads', 'email_attachments')
+            upload_folder = os.path.join(current_app.config['PRIVATE_UPLOADS_PATH'], 'email_attachments')
             os.makedirs(upload_folder, exist_ok=True)
             
             for i in range(attachment_count):
