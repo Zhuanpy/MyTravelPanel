@@ -199,11 +199,13 @@ def create_app(config_name=None):
     from .shared.routes.supplier import supplier
     from .utils.routes.checklist import checklist_bp
     from .shared.models.routes_files import files_process
+    from .shared.routes.letters import letters
     from .shared.routes.hermes_api import hermes_api
 
     app.register_blueprint(utils_blue, url_prefix='/utils')
     app.register_blueprint(utils_process, url_prefix='/utils_process')
     app.register_blueprint(files_process, url_prefix='/files')
+    app.register_blueprint(letters, url_prefix='/files')
     app.register_blueprint(account_routes, url_prefix='/account')
     app.register_blueprint(own_company, url_prefix='/own_company')
     app.register_blueprint(corporate, url_prefix='/company')
@@ -579,6 +581,7 @@ def import_all_models():
             from .shared.models.Suppliers import Supplier  # 这是 CustomerCompany 的别名
             from .shared.models.Utilsmodels import Todo, TodoChecklist, TodoChecklistItem
             from .shared.models.contact_inquiry import ContactInquiry
+            from .shared.models.company_letter import CompanyLetter
         except Exception:
             pass
     except Exception:

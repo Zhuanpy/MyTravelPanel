@@ -2,332 +2,457 @@
 
 {% block title %}信件生成器 - MyTravelPanel{% endblock %}
 {% block page_title %}信件生成器{% endblock %}
+{% block page_actions %}
+<button type="button" class="btn btn-primary btn-sm" id="newLetterBtn"><i class="fas fa-plus me-1"></i>新建信件</button>
+{% endblock %}
 
 {% block extra_css %}
 <style>
-    .letter-wrap { max-width: 1400px; margin: 0 auto; display: flex; gap: 16px; }
-    .letter-form { flex: 1; min-width: 0; }
-    .letter-right { flex: 1; min-width: 0; }
+    /* 三栏：历史信件 | 填写 | 预览 */
+    .lg-wrap { display: grid; grid-template-columns: 250px minmax(340px, 1fr) minmax(400px, 1.35fr); gap: 1rem; align-items: start; }
+    .lg-panel { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; min-width: 0; }
+    .lg-sticky { position: sticky; top: 76px; }
+    .lg-head { display: flex; align-items: center; gap: .5rem; min-height: 50px; padding: .5rem .9rem; border-bottom: 1px solid #e2e8f0; }
+    .lg-head h2 { margin: 0 auto 0 0; font-size: .95rem; font-weight: 700; color: #1e293b; }
 
-    /* 表单 */
-    .letter-form .card-body { padding: 16px 20px; }
-    .letter-form .form-label { font-size: 0.82rem; font-weight: 600; margin-bottom: 3px; color: #555; }
-    .letter-form .form-control, .letter-form .form-select { font-size: 0.85rem; padding: 6px 10px; }
-    .letter-form textarea.form-control { min-height: 160px; }
-    .letter-form .mb-2 { margin-bottom: 0.5rem !important; }
-    .form-row-2 { display: flex; gap: 10px; }
-    .form-row-2 > div { flex: 1; }
+    /* 历史信件 */
+    .lg-history { display: flex; flex-direction: column; max-height: calc(100vh - 92px); }
+    .lg-search { padding: .6rem .7rem; }
+    .lg-search input { font-size: .82rem; }
+    .lg-list { overflow-y: auto; flex: 1; border-top: 1px solid #f1f5f9; }
+    .lg-item { position: relative; border-bottom: 1px solid #f1f5f9; border-left: 3px solid transparent; }
+    .lg-item:hover { background: #f8fafc; }
+    .lg-item.active { background: #eef4ff; border-left-color: #1a56db; }
+    .lg-open { display: block; width: 100%; padding: .6rem .7rem; border: 0; background: none; text-align: left; }
+    .lg-open b { display: block; font-size: .84rem; font-weight: 600; color: #1e293b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .lg-open span { display: block; font-size: .76rem; color: #64748b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .lg-open span:last-child { padding-right: 56px; }
+    .lg-tools { position: absolute; right: .4rem; bottom: .35rem; display: flex; }
+    .lg-tools button { width: 26px; height: 26px; border: 0; border-radius: 6px; background: none; color: #94a3b8; font-size: .78rem; }
+    .lg-tools button:hover { background: #e2e8f0; color: #1a56db; }
+    .lg-tools .del:hover { color: #dc2626; }
+    .lg-empty { padding: 1.5rem .9rem; text-align: center; font-size: .82rem; color: #64748b; }
+    .lg-more { width: 100%; padding: .6rem; border: 0; background: none; color: #1a56db; font-size: .82rem; }
 
-    /* 预览信件 - A4比例 */
+    /* 填写 */
+    .lg-form { padding: .9rem 1rem 1rem; }
+    .lg-form fieldset { margin-bottom: 1.1rem; }
+    .lg-form legend { float: none; margin: 0 0 .5rem; font-size: .82rem; font-weight: 700; color: #1e3a8a; }
+    .lg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem .7rem; }
+    .lg-grid .wide { grid-column: 1 / -1; }
+    .lg-form label { display: block; margin-bottom: .2rem; font-size: .78rem; color: #475569; }
+    .lg-form label i { color: #dc2626; font-style: normal; }
+    .lg-form .form-control { font-size: .87rem; padding: .4rem .6rem; border: 1px solid #cbd5e1; border-radius: 6px; }
+    .lg-form .form-control::placeholder { color: #a8b3c2; }
+    .lg-form .form-control.is-invalid { border-color: #dc3545; }
+    .lg-form textarea { min-height: 220px; max-height: 60vh; line-height: 1.55; }
+    .lg-state { font-size: .76rem; padding: .15rem .55rem; border-radius: 99px; background: #f1f5f9; color: #475569; white-space: nowrap; }
+    .lg-state.dirty { background: #fef3c7; color: #92400e; }
+    .lg-state.saved { background: #dcfce7; color: #166534; }
+
+    /* 预览 */
+    .lg-page-box { padding: .8rem; background: #f1f5f9; border-radius: 0 0 10px 10px; }
+    .letter-page { box-shadow: 0 1px 6px rgba(15, 23, 42, .12); }
+
+    /* 预览信件：A4 比例，尺寸与 App_new/utils/letter_pdf.py 一致。
+       1em = PDF 里的 10.5pt，随预览宽度等比缩放，换行位置和 PDF 基本相同 */
+    .letter-page { container-type: inline-size; border: 1px solid #ddd; }
     .letter-preview {
-        background: white;
-        padding: 28px 32px;
-        border: 1px solid #ddd;
-        border-radius: 4px;
-        font-family: 'Times New Roman', Georgia, serif;
-        font-size: 12px;
-        line-height: 1.45;
-        min-height: 480px;
+        font-size: calc(100cqw * 10.5 / 595.3);
+        font-family: Helvetica, Arial, 'Microsoft YaHei', sans-serif;
+        line-height: 1.476; color: #333; background: #fff;
+        min-height: calc(100cqw * 297 / 210);
+        padding: 3.5em 5.4em 2.6em;
+        display: flex; flex-direction: column;
     }
+    .lp-header { display: flex; justify-content: space-between; align-items: center; padding-bottom: .71em; }
+    .lp-header img { height: 4.57em; width: auto; display: block; }
+    .lp-contact { text-align: right; font-size: .786em; line-height: 1.55; }
+    .lp-company-name { font-size: 1.273em; font-weight: bold; color: #1F3A5F; line-height: 1.43; }
+    /* 用 border 而非背景色：打印默认不出背景色 */
+    .lp-rule { display: flex; margin-bottom: 2.29em; }
+    .lp-rule span { flex: 1; border-top: .214em solid; }
+    .lp-date, .lp-recipient { margin-bottom: 1.33em; }
+    .lp-subject { font-weight: bold; color: #1F3A5F; margin-bottom: 1.14em; }
+    .lp-body p { margin: 0; overflow-wrap: anywhere; }
+    .lp-body p:empty { height: .86em; }
+    .lp-closing { margin: 2.1em 0 2.86em; }
+    .lp-signature { display: flex; align-items: flex-end; }
+    .lp-signature-text { width: 20em; }
+    .lp-signature img { height: 7.24em; width: auto; }
+    .lp-footer { margin-top: auto; padding-top: 2em; text-align: center; font-size: .762em; color: #777; }
 
-    /* 公司抬头 */
-    .lp-header {
-        display: flex;
-        justify-content: space-between;
-        align-items: flex-start;
-        padding-bottom: 10px;
-        margin-bottom: 16px;
+    /* 提示 */
+    .lg-toast { position: fixed; top: 76px; left: 50%; transform: translateX(-50%); z-index: 9999; padding: .5rem 1.2rem;
+        border-radius: 8px; font-size: .86rem; box-shadow: 0 2px 12px rgba(0,0,0,.15); background: #d4edda; color: #155724; }
+    .lg-toast.error { background: #f8d7da; color: #721c24; }
+
+    @media (max-width: 1250px) {
+        .lg-wrap { grid-template-columns: 1fr 1.2fr; }
+        .lg-history { grid-column: 1 / -1; position: static; max-height: 300px; }
     }
-    .lp-logo-area { display: flex; flex-direction: column; align-items: center; }
-    .lp-logo-area img { width: 48px; height: 48px; object-fit: contain; margin-bottom: 4px; }
-    .lp-company-name { font-size: 13px; font-weight: bold; color: #333; letter-spacing: 1px; }
-    .lp-company-sub { font-size: 10px; color: #555; }
-    .lp-contact { text-align: right; font-size: 10px; color: #444; line-height: 1.45; }
-    .lp-contact strong { font-size: 11px; }
-
-    /* 信件内容 */
-    .lp-recipient { margin-bottom: 8px; font-size: 12px; }
-    .lp-date { margin-bottom: 8px; font-size: 12px; color: #555; }
-    .lp-subject { font-weight: bold; margin-bottom: 10px; font-size: 12px; }
-    .lp-body { margin-bottom: 18px; text-align: justify; white-space: pre-wrap; font-size: 12px; }
-    .lp-signature { margin-top: 16px; display: flex; justify-content: space-between; align-items: flex-end; }
-    .lp-signature-text { font-size: 12px; line-height: 1.45; }
-    .lp-stamp img { width: 56px; height: 56px; object-fit: contain; }
-
-    .btn-group-sm .btn { font-size: 0.8rem; padding: 5px 12px; }
-
-    @media print {
-        /* 隐藏所有非信件内容 */
-        nav, .navbar, .breadcrumb, .page-header, .content-header,
-        .letter-form, .letter-right .card-header,
-        footer, .sidebar, .toast-container { display: none !important; }
-
-        /* 只显示信件预览 */
-        .letter-wrap { max-width: 100%; margin: 0; padding: 0; display: block; }
-        .letter-right { width: 100%; }
-        .letter-right .card { border: none !important; box-shadow: none !important; }
-        .letter-right .card-body { padding: 0 !important; }
-        .letter-preview { border: none; padding: 0; box-shadow: none; margin: 0; }
-        body { background: white; padding: 0; margin: 0; }
-        .container-fluid, .main-content { padding: 0 !important; margin: 0 !important; }
-    }
-    @media (max-width: 900px) {
-        .letter-wrap { flex-direction: column; }
-        .letter-form { flex: none; }
+    @media (max-width: 850px) {
+        .lg-wrap { grid-template-columns: 1fr; }
+        .lg-sticky { position: static; }
     }
 </style>
 {% endblock %}
 
+{# 一个输入框；limits 是数据库字段长度 #}
+{% macro field(name, label, placeholder='', required=false, wide=false) %}
+<div class="{{ 'wide' if wide }}">
+    <label for="{{ name }}">{{ label }}{% if required %} <i>*</i>{% endif %}</label>
+    <input type="text" class="form-control" id="{{ name }}" name="{{ name }}" placeholder="{{ placeholder }}"
+           autocomplete="off" maxlength="{{ limits[name] }}" {{ 'required' if required }}>
+</div>
+{% endmacro %}
+
 {% block content %}
-<div class="letter-wrap">
-    <!-- 左侧表单 -->
-    <div class="letter-form">
-        <div class="card">
-            <div class="card-header py-2">
-                <h6 class="mb-0"><i class="fas fa-edit me-1"></i>信件信息</h6>
-            </div>
-            <div class="card-body">
-                <form id="letterForm">
-                    <div class="mb-2">
-                        <label class="form-label">Date</label>
-                        <input type="date" class="form-control" id="letterDate" name="letterDate" style="max-width:180px;" value="{{ today_date }}">
-                    </div>
-                    <hr class="my-2">
-                    <div class="mb-2">
-                        <label class="form-label">Recipient Name *</label>
-                        <input type="text" class="form-control" id="recipientName" name="recipientName" required placeholder="e.g. Mr. John Smith">
-                    </div>
-                    <div class="form-row-2 mb-2">
-                        <div>
-                            <label class="form-label">Title</label>
-                            <input type="text" class="form-control" id="recipientTitle" name="recipientTitle" placeholder="e.g. Visa Officer">
-                        </div>
-                        <div>
-                            <label class="form-label">Company</label>
-                            <input type="text" class="form-control" id="recipientCompany" name="recipientCompany" placeholder="e.g. Embassy of Japan">
-                        </div>
-                    </div>
-                    <div class="mb-2">
-                        <label class="form-label">Address</label>
-                        <input type="text" class="form-control" id="recipientAddress" name="recipientAddress" placeholder="e.g. 16 Nassim Road, Singapore 258390">
-                    </div>
-                    <hr class="my-2">
-                    <div class="mb-2">
-                        <label class="form-label">Subject *</label>
-                        <input type="text" class="form-control" id="letterSubject" name="letterSubject" required placeholder="e.g. Application for Entry Visa">
-                    </div>
-                    <div class="mb-2">
-                        <label class="form-label">Content *</label>
-                        <textarea class="form-control" id="letterBody" name="letterBody" rows="8" required
-                                  placeholder="e.g. This serves to certify that the below named visa applicant is an employee of our company..."></textarea>
-                    </div>
-                    <hr class="my-2">
-                    <div class="form-row-2 mb-2">
-                        <div>
-                            <label class="form-label">Sender Name *</label>
-                            <input type="text" class="form-control" id="senderName" name="senderName" required placeholder="e.g. Zhang Zhuan">
-                        </div>
-                        <div>
-                            <label class="form-label">Department</label>
-                            <input type="text" class="form-control" id="senderDept" name="senderDept" placeholder="e.g. Admin Dept">
-                        </div>
-                    </div>
-                    <div class="form-row-2 mb-2">
-                        <div>
-                            <label class="form-label">Designation</label>
-                            <input type="text" class="form-control" id="senderTitle" name="senderTitle" placeholder="e.g. Director">
-                        </div>
-                        <div>
-                            <label class="form-label">Contact No.</label>
-                            <input type="text" class="form-control" id="senderPhone" name="senderPhone" placeholder="e.g. 9106 8716">
-                        </div>
-                    </div>
-                    <div class="d-flex gap-2 mt-3">
-                        <button type="button" class="btn btn-success btn-sm flex-fill" onclick="generatePDF()">
-                            <i class="fas fa-file-pdf me-1"></i>Generate PDF
-                        </button>
-                        <button type="button" class="btn btn-outline-primary btn-sm flex-fill" onclick="printLetter()">
-                            <i class="fas fa-print me-1"></i>Print
-                        </button>
-                    </div>
-                </form>
-            </div>
+<div class="lg-wrap">
+    <!-- 历史信件 -->
+    <aside class="lg-panel lg-sticky lg-history">
+        <div class="lg-head"><h2>历史信件</h2><span class="lg-state" id="historyTotal">0</span></div>
+        <div class="lg-search"><input type="search" class="form-control form-control-sm" id="historySearch" placeholder="搜索主题、收件人、正文" aria-label="搜索历史信件"></div>
+        <div class="lg-list" id="historyList"></div>
+    </aside>
+
+    <!-- 填写 -->
+    <section class="lg-panel">
+        <div class="lg-head">
+            <h2 id="formTitle">新信件</h2>
+            <span class="lg-state" id="saveState">未保存</span>
         </div>
-    </div>
-
-    <!-- 右侧预览 -->
-    <div class="letter-right">
-        <div class="card">
-            <div class="card-header py-2 d-flex justify-content-between align-items-center">
-                <h6 class="mb-0"><i class="fas fa-eye me-1"></i>Preview</h6>
-                <span id="loading" style="display:none;" class="text-muted"><i class="fas fa-spinner fa-spin me-1"></i>Generating...</span>
-            </div>
-            <div class="card-body p-2">
-                <div id="letterPreview" class="letter-preview">
-                    <!-- 公司抬头 -->
-                    <div class="lp-header">
-                        <div class="lp-logo-area">
-                            {% if company and company.logo_path %}
-                            <img src="{{ url_for('static', filename=company.logo_path) }}" alt="Logo">
-                            {% else %}
-                            <img src="{{ url_for('static', filename='JE/LOGO.jpg') }}" alt="Logo">
-                            {% endif %}
-                            <div class="lp-company-name">{{ company.company_short_name|upper if company and company.company_short_name else 'JOYFUL ESCAPES' }}</div>
-                        </div>
-                        <div class="lp-contact">
-                            {% if company and company.company_name_cn %}<div style="font-size:12px; font-weight:bold; margin-bottom:2px;">{{ company.company_name_cn }}</div>{% endif %}
-                            <strong>{{ company.company_name if company else 'JOYFUL ESCAPES PTE LTD' }}</strong><br>
-                            {% if company and company.address %}{{ company.address|replace('SINGAPORE', '<br>SINGAPORE')|safe }}<br>{% endif %}
-                            {% if company and company.ta_license %}TA License No.: {{ company.ta_license }}<br>{% endif %}
-                            {% if company and company.email %}Email: {{ company.email }}{% endif %}
-                        </div>
+        <form id="letterForm" class="lg-form" novalidate>
+            <fieldset>
+                <legend>收件人</legend>
+                <div class="lg-grid">
+                    {{ field('recipient_name', '姓名 / 称呼', 'The Visa Officer', required=true) }}
+                    {{ field('recipient_title', '职位 / 部门', 'Consular Section') }}
+                    {{ field('recipient_company', '单位', 'Embassy of Japan', wide=true) }}
+                    {{ field('recipient_address', '地址', '16 Nassim Road, Singapore 258390', wide=true) }}
+                </div>
+            </fieldset>
+            <fieldset>
+                <legend>信件内容</legend>
+                <div class="lg-grid">
+                    <div>
+                        <label for="letter_date">日期 <i>*</i></label>
+                        <input type="date" class="form-control" id="letter_date" name="letter_date" required>
                     </div>
-
-                    <!-- 日期 -->
-                    <div class="lp-date" id="previewDate">Date</div>
-
-                    <!-- 收件人 -->
-                    <div class="lp-recipient">
-                        <strong id="previewRecipientName">Recipient Name</strong><br>
-                        <span id="previewRecipientTitle"></span>
-                        <span id="previewRecipientCompany"></span>
-                        <span id="previewRecipientAddress"></span>
-                    </div>
-
-                    <!-- 主题 -->
-                    <div class="lp-subject">Subject: <span id="previewSubject">Letter Subject</span></div>
-
-                    <!-- 正文 -->
-                    <div class="lp-body" id="previewBody">Letter content will be displayed here...</div>
-
-                    <!-- 签名 -->
-                    <div class="lp-signature">
-                        <div class="lp-signature-text">
-                            Yours faithfully,<br><br><br>
-                            <strong id="previewSenderName">Sender Name</strong><br>
-                            <span id="previewSenderDept"></span>
-                            <span id="previewSenderTitle"></span>
-                            <span id="previewSenderPhone"></span>
-                            {{ company.company_name if company else 'JOYFUL ESCAPES PTE LTD' }}
-                        </div>
-                        <div class="lp-stamp">
-                            <img src="{{ url_for('static', filename='JE/company digital stamp.png') }}" alt="Stamp">
-                        </div>
+                    {{ field('subject', '主题', 'Application for Entry Visa', required=true, wide=true) }}
+                    <div class="wide">
+                        <label for="body">正文 <i>*</i></label>
+                        <textarea class="form-control" id="body" name="body" required placeholder="Dear Sir/Madam,&#10;&#10;This serves to certify that..."></textarea>
                     </div>
                 </div>
-            </div>
+            </fieldset>
+            <fieldset class="mb-0">
+                <legend>签名</legend>
+                <div class="lg-grid">
+                    {{ field('sender_name', '姓名', required=true) }}
+                    {{ field('sender_title', '职位', 'Director') }}
+                    {{ field('sender_dept', '部门', 'Admin Dept') }}
+                    {{ field('sender_phone', '联系电话') }}
+                </div>
+            </fieldset>
+        </form>
+    </section>
+
+    <!-- 预览 -->
+    <section class="lg-panel lg-sticky">
+        <div class="lg-head">
+            <h2>预览</h2>
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-action="save"><i class="fas fa-save me-1"></i>保存</button>
+            <button type="button" class="btn btn-outline-primary btn-sm" data-action="print"><i class="fas fa-print me-1"></i>打印</button>
+            <button type="button" class="btn btn-success btn-sm" data-action="download"><i class="fas fa-file-pdf me-1"></i>下载 PDF</button>
         </div>
-    </div>
+        <div class="lg-page-box">
+        <div class="letter-page">
+        <div id="letterPreview" class="letter-preview">
+            <!-- 抬头与发票打印页一致 -->
+            <div class="lp-header">
+                <img src="{{ url_for('static', filename='JE/logo_invoice.png') }}" alt="{{ company.name }}"
+                     onerror="this.onerror=null; this.src='{{ url_for('static', filename=company.logo_path or 'JE/LOGO.jpg') }}';">
+                <div class="lp-contact">
+                    <div class="lp-company-name">{{ company.name }}</div>
+                    {% if company.ta_license %}<div>TA License No.: {{ company.ta_license }}</div>{% endif %}
+                    {% if company.email %}<div>Email: {{ company.email }}</div>{% endif %}
+                    {% if company.website %}<div>Website: {{ company.website }}</div>{% endif %}
+                </div>
+            </div>
+            <div class="lp-rule">
+                <span style="border-color:#EE9420"></span><span style="border-color:#5C9D33"></span><span style="border-color:#1573B5"></span>
+            </div>
+
+            <div class="lp-date" id="previewDate"></div>
+            <div class="lp-recipient">
+                <strong id="previewRecipientName"></strong>
+                <div id="previewRecipientTitle"></div>
+                <div id="previewRecipientCompany"></div>
+                <div id="previewRecipientAddress"></div>
+            </div>
+            <div class="lp-subject">Subject: <span id="previewSubject"></span></div>
+            <div class="lp-body" id="previewBody"></div>
+
+            <div class="lp-closing">Yours faithfully,</div>
+            <div class="lp-signature">
+                <div class="lp-signature-text">
+                    <strong id="previewSenderName"></strong>
+                    <div id="previewSenderTitle"></div>
+                    <div id="previewSenderDept"></div>
+                    <div id="previewSenderPhone"></div>
+                    <div>{{ company.name }}</div>
+                </div>
+                <img src="{{ url_for('static', filename=company.stamp_path or 'JE/company digital stamp.png') }}" alt="Stamp">
+            </div>
+
+            {% if company.address %}<div class="lp-footer">{{ company.address }}</div>{% endif %}
+        </div>
+        </div>
+        </div>
+    </section>
 </div>
 {% endblock %}
 
 {% block extra_js %}
 <script>
-document.addEventListener('DOMContentLoaded', function() {
-    // 自动填充今天日期
-    const today = new Date();
-    const yyyy = today.getFullYear();
-    const mm = String(today.getMonth() + 1).padStart(2, '0');
-    const dd = String(today.getDate()).padStart(2, '0');
-    document.getElementById('letterDate').value = `${yyyy}-${mm}-${dd}`;
-    previewLetter();
-});
+(function () {
+    const $ = id => document.getElementById(id);
+    const form = $('letterForm');
+    const fields = [...form.elements].filter(el => el.name);
+    const defaultSender = {{ sender|tojson }};
+    const csrf = document.querySelector('meta[name="csrf-token"]').content;
 
-document.getElementById('letterForm').addEventListener('input', previewLetter);
+    let currentId = null;   // 正在编辑的历史信件；null 为新信件
+    let dirty = false;      // 有没有未保存的修改
 
-function previewLetter() {
-    const get = id => document.getElementById(id).value.trim();
-
-    document.getElementById('previewRecipientName').textContent = get('recipientName') || 'Recipient Name';
-
-    const title = get('recipientTitle');
-    const company = get('recipientCompany');
-    const address = get('recipientAddress');
-    document.getElementById('previewRecipientTitle').innerHTML = title ? title + '<br>' : '';
-    document.getElementById('previewRecipientCompany').innerHTML = company ? company + '<br>' : '';
-    document.getElementById('previewRecipientAddress').innerHTML = address ? address : '';
-
-    const dateVal = get('letterDate');
-    if (dateVal) {
-        const d = new Date(dateVal);
-        document.getElementById('previewDate').textContent = d.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+    /* ---------- 通用 ---------- */
+    function toast(message, isError) {
+        document.querySelector('.lg-toast')?.remove();
+        const box = document.createElement('div');
+        box.className = 'lg-toast' + (isError ? ' error' : '');
+        box.setAttribute('role', 'status');
+        box.textContent = message;
+        document.body.appendChild(box);
+        setTimeout(() => box.remove(), isError ? 8000 : 2500);
     }
 
-    document.getElementById('previewSubject').textContent = get('letterSubject') || 'Letter Subject';
-    document.getElementById('previewBody').innerHTML = (get('letterBody') || 'Letter content will be displayed here...').replace(/\n/g, '<br>');
-    document.getElementById('previewSenderName').textContent = get('senderName') || 'Sender Name';
-    const senderDept = get('senderDept');
-    const senderDesignation = get('senderTitle');
-    const senderPhone = get('senderPhone');
-    document.getElementById('previewSenderDept').innerHTML = senderDept ? senderDept + '<br>' : '';
-    document.getElementById('previewSenderTitle').innerHTML = senderDesignation ? senderDesignation + '<br>' : '';
-    document.getElementById('previewSenderPhone').innerHTML = senderPhone ? 'Contact: ' + senderPhone + '<br>' : '';
-}
-
-function generatePDF() {
-    if (!validateForm()) return;
-    document.getElementById('loading').style.display = 'inline';
-
-    const formData = new FormData(document.getElementById('letterForm'));
-    fetch('/files/generate_letter_pdf', { method: 'POST', body: formData })
-    .then(response => {
-        if (!response.ok || !(response.headers.get('Content-Type') || '').includes('application/pdf')) {
-            return response.text().then(t => { throw new Error(t.slice(0, 300) || 'PDF generation failed'); });
+    async function api(url, body) {
+        const options = { headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': csrf } };
+        if (body !== undefined) {
+            options.method = 'POST';
+            options.headers['Content-Type'] = 'application/json';
+            options.body = JSON.stringify(body);
         }
-        return response.blob();
-    })
-    .then(blob => {
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = 'JOYFUL_ESCAPES_Letter.pdf';
-        a.click();
-        URL.revokeObjectURL(a.href);
-        document.getElementById('loading').style.display = 'none';
-    })
-    .catch(err => {
-        alert('Error: ' + err.message);
-        document.getElementById('loading').style.display = 'none';
+        const response = await fetch(url, options);
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) {
+            throw new Error(response.status === 401 ? '登录已过期，请重新登录'
+                : response.status === 404 ? '信件不存在或已被删除' : data.message || '操作失败，请稍后再试');
+        }
+        return data;
+    }
+
+    function today() {
+        const d = new Date();
+        return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
+    }
+
+    /* ---------- 填写和预览 ---------- */
+    function preview() {
+        const get = name => $(name).value.trim();
+        // 用 textContent，输入里的 & < > 按原样显示
+        const show = (id, text) => { $(id).textContent = text; };
+        const date = new Date((get('letter_date') || today()) + 'T00:00:00');
+        show('previewDate', date.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }));
+        show('previewRecipientName', get('recipient_name') || 'Recipient Name');
+        show('previewRecipientTitle', get('recipient_title'));
+        show('previewRecipientCompany', get('recipient_company'));
+        show('previewRecipientAddress', get('recipient_address'));
+        show('previewSubject', get('subject') || 'Letter Subject');
+        show('previewSenderName', get('sender_name') || 'Sender Name');
+        show('previewSenderTitle', get('sender_title'));
+        show('previewSenderDept', get('sender_dept'));
+        show('previewSenderPhone', get('sender_phone') ? 'Contact: ' + get('sender_phone') : '');
+        $('previewBody').replaceChildren(...(get('body') || 'Letter content will be displayed here...').split('\n').map(line => {
+            const p = document.createElement('p');
+            p.textContent = line.trim();
+            return p;
+        }));
+        // 正文框随内容变高
+        $('body').style.height = 'auto';
+        $('body').style.height = $('body').scrollHeight + 2 + 'px';
+    }
+
+    function showState() {
+        $('formTitle').textContent = currentId ? '编辑信件 #' + currentId : '新信件';
+        const state = $('saveState');
+        state.className = 'lg-state' + (dirty ? ' dirty' : currentId ? ' saved' : '');
+        state.textContent = dirty ? '有修改未保存' : currentId ? '已保存' : '未保存';
+        document.querySelectorAll('.lg-item').forEach(el => el.classList.toggle('active', Number(el.dataset.id) === currentId));
+        // 网址带上编号，刷新页面还是这封信
+        history.replaceState(null, '', currentId ? '?id=' + currentId : location.pathname);
+    }
+
+    function fill(values, id, isDirty) {
+        fields.forEach(el => { el.value = values[el.name] || ''; el.classList.remove('is-invalid'); });
+        currentId = id;
+        dirty = isDirty;
+        preview();
+        showState();
+    }
+
+    const canLeave = () => !dirty || confirm('当前信件有修改还没保存，确定不要了吗？');
+    const startNew = () => fill({ ...defaultSender, letter_date: today() }, null, false);
+
+    form.addEventListener('input', e => {
+        e.target.classList.remove('is-invalid');
+        dirty = true;
+        preview();
+        showState();
     });
-}
+    form.addEventListener('submit', e => e.preventDefault());
+    window.addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
+    $('newLetterBtn').addEventListener('click', () => { if (canLeave()) { startNew(); $('recipient_name').focus(); } });
 
-function printLetter() {
-    if (!validateForm()) return;
-    // 打开新窗口只包含信件内容
-    const content = document.getElementById('letterPreview').innerHTML;
-    const win = window.open('', '_blank');
-    win.document.write(`<!DOCTYPE html><html><head><title>Print Letter</title>
-    <style>
-        body { font-family: 'Times New Roman', Georgia, serif; font-size: 12px; line-height: 1.45; margin: 40px; }
-        .lp-header { display: flex; justify-content: space-between; align-items: flex-start; padding-bottom: 10px; margin-bottom: 16px; }
-        .lp-logo-area { display: flex; flex-direction: column; align-items: center; }
-        .lp-logo-area img { width: 48px; height: 48px; object-fit: contain; margin-bottom: 4px; }
-        .lp-company-name { font-size: 13px; font-weight: bold; letter-spacing: 1px; }
-        .lp-company-sub { font-size: 10px; color: #555; }
-        .lp-contact { text-align: right; font-size: 10px; color: #444; line-height: 1.45; }
-        .lp-contact strong, .lp-contact div[style*="font-weight"] { font-weight: bold; }
-        .lp-recipient { margin-bottom: 8px; }
-        .lp-date { margin-bottom: 8px; color: #555; }
-        .lp-subject { font-weight: bold; margin-bottom: 10px; }
-        .lp-body { margin-bottom: 18px; text-align: justify; white-space: pre-wrap; }
-        .lp-signature { margin-top: 16px; display: flex; justify-content: space-between; align-items: flex-end; }
-        .lp-signature-text { line-height: 1.45; }
-        .lp-stamp img { width: 56px; height: 56px; object-fit: contain; }
-    </style></head><body>${content}</body></html>`);
-    win.document.close();
-    win.onload = function() { win.print(); win.close(); };
-}
+    /* ---------- 保存 / 下载 / 打印 ---------- */
+    async function save() {
+        const missing = fields.filter(el => el.required && !el.value.trim());
+        fields.forEach(el => el.classList.toggle('is-invalid', missing.includes(el)));
+        if (missing.length) {
+            missing[0].focus();
+            throw new Error('请先填写标红的必填项');
+        }
+        if (currentId && !dirty) return;
+        const values = Object.fromEntries(fields.map(el => [el.name, el.value]));
+        const { id } = await api('/files/letters/save', { ...values, id: currentId });
+        currentId = id;
+        // 保存期间又改了内容的话，仍算未保存
+        dirty = fields.some(el => el.value !== values[el.name]);
+        ['sender_name', 'sender_title', 'sender_dept', 'sender_phone']
+            .forEach(name => { defaultSender[name] = values[name]; });
+        showState();
+        loadHistory();
+    }
 
-function validateForm() {
-    let ok = true;
-    ['recipientName', 'letterSubject', 'letterBody', 'senderName'].forEach(id => {
-        const el = document.getElementById(id);
-        if (!el.value.trim()) { el.style.borderColor = '#dc3545'; ok = false; }
-        else { el.style.borderColor = ''; }
-    });
-    if (!ok) alert('Please fill in all required fields');
-    return ok;
-}
+    async function fetchPdf() {
+        const response = await fetch('/files/letters/' + currentId + '/pdf', { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+        if (!response.ok || !(response.headers.get('Content-Type') || '').includes('application/pdf')) {
+            throw new Error('PDF 生成失败，请稍后再试');
+        }
+        const name = /filename="?([^";]+)/.exec(response.headers.get('Content-Disposition') || '');
+        return { url: URL.createObjectURL(await response.blob()), name: name ? name[1] : 'Letter.pdf' };
+    }
 
-previewLetter();
+    const actions = {
+        async save() { await save(); toast('已保存'); },
+        async download() {
+            await save();
+            const pdf = await fetchPdf();
+            const a = document.createElement('a');
+            a.href = pdf.url;
+            a.download = pdf.name;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(pdf.url), 10000);
+            toast('已保存并下载 PDF');
+        },
+        async print() {
+            await save();
+            const pdf = await fetchPdf();
+            // 用隐藏 iframe 打印，不弹新窗口（弹窗会让 Chrome 另存 PDF 卡住）
+            const old = $('letterPrintFrame');
+            if (old) { URL.revokeObjectURL(old.src); old.remove(); }
+            const frame = document.createElement('iframe');
+            frame.id = 'letterPrintFrame';
+            frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+            frame.onload = () => { frame.contentWindow.focus(); frame.contentWindow.print(); };
+            frame.src = pdf.url;
+            document.body.appendChild(frame);
+        },
+    };
+    const actionButtons = document.querySelectorAll('[data-action]');
+    actionButtons.forEach(button => button.addEventListener('click', async () => {
+        actionButtons.forEach(b => { b.disabled = true; });   // 防止连点存成两封
+        try { await actions[button.dataset.action](); } catch (err) { toast(err.message, true); }
+        actionButtons.forEach(b => { b.disabled = false; });
+    }));
+
+    /* ---------- 历史信件 ---------- */
+    let page = 1;
+    let request = 0;
+
+    function historyItem(letter) {
+        const item = document.createElement('div');
+        item.className = 'lg-item' + (letter.id === currentId ? ' active' : '');
+        item.dataset.id = letter.id;
+        item.innerHTML = '<button type="button" class="lg-open"><b></b><span></span><span></span></button>' +
+            '<div class="lg-tools"><button type="button" class="copy" title="复制成新信件" aria-label="复制成新信件"><i class="fas fa-copy"></i></button>' +
+            '<button type="button" class="del" title="删除" aria-label="删除"><i class="fas fa-trash"></i></button></div>';
+        const [title, recipient, meta] = item.querySelector('.lg-open').children;
+        title.textContent = title.title = letter.subject;
+        recipient.textContent = letter.recipient;
+        meta.textContent = [letter.letter_date, letter.creator].filter(Boolean).join(' · ');
+
+        const run = action => async () => { try { await action(); } catch (err) { toast(err.message, true); } };
+        item.querySelector('.lg-open').addEventListener('click', run(() => canLeave() && openLetter(letter.id)));
+        item.querySelector('.copy').addEventListener('click', run(async () => {
+            if (!canLeave()) return;
+            const data = await api('/files/letters/' + letter.id);
+            fill({ ...data.letter, letter_date: today() }, null, true);
+            toast('已复制成新信件，日期改为今天');
+        }));
+        item.querySelector('.del').addEventListener('click', run(async () => {
+            if (!confirm('确定删除这封信件吗？删除后不能恢复。\n\n' + letter.subject)) return;
+            await api('/files/letters/' + letter.id + '/delete', {});
+            if (letter.id === currentId) startNew();
+            toast('已删除');
+            await loadHistory();
+        }));
+        return item;
+    }
+
+    async function openLetter(id) {
+        const data = await api('/files/letters/' + id);
+        fill(data.letter, data.letter.id, false);
+    }
+
+    async function loadHistory(more) {
+        const list = $('historyList');
+        const mine = ++request;   // 连续搜索时只显示最后一次的结果
+        const keyword = $('historySearch').value.trim();
+        page = more ? page + 1 : 1;
+        try {
+            const data = await api('/files/letters?page=' + page + '&q=' + encodeURIComponent(keyword));
+            if (mine !== request) return;
+            list.querySelector('.lg-more')?.remove();
+            if (!more) list.replaceChildren();
+            list.append(...data.letters.map(historyItem));
+            $('historyTotal').textContent = data.total;
+            if (!data.total) {
+                const empty = document.createElement('div');
+                empty.className = 'lg-empty';
+                empty.textContent = keyword ? '没有找到相关信件' : '还没有信件，保存或下载后会出现在这里';
+                list.append(empty);
+            }
+            if (data.has_next) {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'lg-more';
+                button.textContent = '加载更多';
+                button.addEventListener('click', () => loadHistory(true));
+                list.append(button);
+            }
+        } catch (err) { toast(err.message, true); }
+    }
+
+    let searchTimer;
+    $('historySearch').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => loadHistory(), 300); });
+
+    /* ---------- 打开页面 ---------- */
+    const requestedId = Number(new URLSearchParams(location.search).get('id'));
+    startNew();
+    loadHistory();
+    if (requestedId) openLetter(requestedId).catch(err => toast(err.message, true));
+})();
 </script>
 {% endblock %}
