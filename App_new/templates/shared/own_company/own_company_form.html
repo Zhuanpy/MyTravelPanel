@@ -6,161 +6,117 @@
 
 {% block extra_css %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/staff_common.css') }}">
+{% include 'shared/own_company/_company_css.html' %}
+<style>
+.ci-card { scroll-margin-top: 80px; }
+.ci-card .visa-form-group:last-child { margin-bottom: 0; }
+.ci-save { position: sticky; bottom: 0; z-index: 5; display: flex; justify-content: center; gap: .8rem; padding: .8rem; background: rgba(255,255,255,.95); border: 1px solid #e2e8f0; border-radius: 10px; }
+</style>
 {% endblock %}
 
 {% block content %}
-<div class="visa-container">
-    <!-- 编辑表单 -->
-    <div class="visa-card" style="max-width: 800px; margin: 0 auto;">
-        <div class="visa-card-header">
-            <h3><i class="fas fa-edit"></i> 公司信息</h3>
+<form method="POST" enctype="multipart/form-data" class="ci-wrap">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    <div class="ci-card wide" id="basic">
+        <h2><i class="fas fa-building"></i>公司名称</h2>
+        <div class="ci-body">
+            <div class="visa-form-group">
+                <label for="company_name" class="visa-form-label">
+                    <i class="fas fa-building"></i> 公司英文名/全称 <span style="color: red;">*</span>
+                </label>
+                <input type="text" class="visa-form-control" id="company_name" name="company_name"
+                       value="{{ company.company_name if company and company.company_name is not none else '' }}" required
+                       placeholder="如：JOYFUL ESCAPES PTE LTD">
+            </div>
+            <div class="visa-grid-2">
+                <div class="visa-form-group">
+                    <label for="company_name_cn" class="visa-form-label">
+                        <i class="fas fa-language"></i> 公司中文名
+                    </label>
+                    <input type="text" class="visa-form-control" id="company_name_cn" name="company_name_cn"
+                           value="{{ company.company_name_cn if company and company.company_name_cn is not none else '' }}"
+                           placeholder="如：悦行假期有限公司">
+                </div>
+                <div class="visa-form-group">
+                    <label for="company_short_name" class="visa-form-label">
+                        <i class="fas fa-signature"></i> 公司简称
+                    </label>
+                    <input type="text" class="visa-form-control" id="company_short_name" name="company_short_name"
+                           value="{{ company.company_short_name if company and company.company_short_name is not none else '' }}"
+                           placeholder="如：悦行假期">
+                </div>
+            </div>
         </div>
-        <div class="visa-card-body">
-            <form method="POST" enctype="multipart/form-data">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    </div>
+
+    <div class="ci-card wide" id="contact">
+        <h2><i class="fas fa-address-book"></i>联系方式</h2>
+        <div class="ci-body">
+            <div class="visa-grid-2">
                 <div class="visa-form-group">
-                    <label for="company_name" class="visa-form-label">
-                        <i class="fas fa-building"></i> 公司英文名/全称 <span style="color: red;">*</span>
+                    <label for="phone" class="visa-form-label">
+                        <i class="fas fa-phone"></i> 联系电话
                     </label>
-                    <input type="text" class="visa-form-control" id="company_name" name="company_name" 
-                           value="{{ company.company_name if company and company.company_name is not none else '' }}" required 
-                           placeholder="如：JOYFUL ESCAPES PTE LTD">
+                    <input type="text" class="visa-form-control" id="phone" name="phone"
+                           value="{{ company.phone if company and company.phone is not none else '' }}" required>
                 </div>
-                
-                <div class="visa-grid-2">
-                    <div class="visa-form-group">
-                        <label for="company_name_cn" class="visa-form-label">
-                            <i class="fas fa-language"></i> 公司中文名
-                        </label>
-                        <input type="text" class="visa-form-control" id="company_name_cn" name="company_name_cn" 
-                               value="{{ company.company_name_cn if company and company.company_name_cn is not none else '' }}" 
-                               placeholder="如：悦行假期有限公司">
-                    </div>
-                    
-                    <div class="visa-form-group">
-                        <label for="company_short_name" class="visa-form-label">
-                            <i class="fas fa-signature"></i> 公司简称
-                        </label>
-                        <input type="text" class="visa-form-control" id="company_short_name" name="company_short_name" 
-                               value="{{ company.company_short_name if company and company.company_short_name is not none else '' }}" 
-                               placeholder="如：悦行假期">
-                    </div>
-                </div>
-
-                <div class="visa-grid-2">
-                    <div class="visa-form-group">
-                        <label for="phone" class="visa-form-label">
-                            <i class="fas fa-phone"></i> 联系电话
-                        </label>
-                        <input type="text" class="visa-form-control" id="phone" name="phone"
-                               value="{{ company.phone if company and company.phone is not none else '' }}" required>
-                    </div>
-
-                    <div class="visa-form-group">
-                        <label for="email" class="visa-form-label">
-                            <i class="fas fa-envelope"></i> 电子邮箱
-                        </label>
-                        <input type="email" class="visa-form-control" id="email" name="email"
-                               value="{{ company.email if company and company.email is not none else '' }}" required>
-                    </div>
-                </div>
-
                 <div class="visa-form-group">
-                    <label for="website" class="visa-form-label">
-                        <i class="fas fa-globe"></i> 公司网址
+                    <label for="email" class="visa-form-label">
+                        <i class="fas fa-envelope"></i> 电子邮箱
                     </label>
-                    <input type="text" class="visa-form-control" id="website" name="website"
-                           value="{{ company.website if company and company.website is not none else '' }}"
-                           placeholder="如：https://www.example.com">
+                    <input type="email" class="visa-form-control" id="email" name="email"
+                           value="{{ company.email if company and company.email is not none else '' }}" required>
                 </div>
+            </div>
+            <div class="visa-form-group">
+                <label for="website" class="visa-form-label">
+                    <i class="fas fa-globe"></i> 公司网址
+                </label>
+                <input type="text" class="visa-form-control" id="website" name="website"
+                       value="{{ company.website if company and company.website is not none else '' }}"
+                       placeholder="如：https://www.example.com">
+            </div>
+            <div class="visa-form-group">
+                <label for="address" class="visa-form-label">
+                    <i class="fas fa-map-marker-alt"></i> 公司地址
+                </label>
+                <input type="text" class="visa-form-control" id="address" name="address"
+                       value="{{ company.address if company and company.address is not none else '' }}" required>
+            </div>
+        </div>
+    </div>
 
+    <div class="ci-card wide" id="license">
+        <h2><i class="fas fa-id-card"></i>证照信息</h2>
+        <div class="ci-body">
+            <div class="visa-grid-2">
                 <div class="visa-form-group">
-                    <label for="address" class="visa-form-label">
-                        <i class="fas fa-map-marker-alt"></i> 公司地址
+                    <label for="uen" class="visa-form-label">
+                        <i class="fas fa-fingerprint"></i> UEN
                     </label>
-                    <input type="text" class="visa-form-control" id="address" name="address"
-                           value="{{ company.address if company and company.address is not none else '' }}" required>
+                    <input type="text" class="visa-form-control" id="uen" name="uen"
+                           value="{{ company.uen if company and company.uen is not none else '' }}"
+                           placeholder="如：202012345A">
                 </div>
-
-                <div class="visa-grid-2">
-                    <div class="visa-form-group">
-                        <label for="ta_license" class="visa-form-label">
-                            <i class="fas fa-id-card"></i> TA License Number
-                        </label>
-                        <input type="text" class="visa-form-control" id="ta_license" name="ta_license"
-                               value="{{ company.ta_license if company and company.ta_license is not none else '' }}"
-                               placeholder="如：TA03652">
-                    </div>
-
-                    <div class="visa-form-group">
-                        <label for="uen" class="visa-form-label">
-                            <i class="fas fa-fingerprint"></i> UEN
-                        </label>
-                        <input type="text" class="visa-form-control" id="uen" name="uen"
-                               value="{{ company.uen if company and company.uen is not none else '' }}"
-                               placeholder="如：202012345A">
-                    </div>
-                </div>
-
                 <div class="visa-form-group">
-                    <label for="company_description" class="visa-form-label">
-                        <i class="fas fa-align-left"></i> 公司简介
+                    <label for="ta_license" class="visa-form-label">
+                        <i class="fas fa-id-card"></i> TA License Number
                     </label>
-                    <textarea class="visa-form-control" id="company_description" name="company_description"
-                              rows="3" required>{{ company.company_description if company and company.company_description is not none else '' }}</textarea>
+                    <input type="text" class="visa-form-control" id="ta_license" name="ta_license"
+                           value="{{ company.ta_license if company and company.ta_license is not none else '' }}"
+                           placeholder="如：TA03652">
                 </div>
-                
-                <div class="visa-grid-2">
-                    <div class="visa-form-group">
-                        <label for="logo" class="visa-form-label">
-                            <i class="fas fa-image"></i> 公司Logo
-                        </label>
-                        <input type="file" class="visa-form-control" id="logo" name="logo" accept="image/*" onchange="previewLogo(event)">
-                        <small class="form-text text-muted">
-                            <i class="fas fa-info-circle"></i> 支持 JPG、PNG、GIF 格式，建议尺寸 200x200 像素
-                        </small>
-                        {% if company and company.logo_path %}
-                        <div class="visa-mt-2">
-                            <p class="text-muted mb-2"><strong>当前Logo：</strong></p>
-                            <img id="logoPreview" src="{{ url_for('static', filename=company.logo_path) }}" 
-                                 alt="Company Logo" style="max-width: 150px; max-height: 150px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
-                        </div>
-                        {% else %}
-                        <div class="visa-mt-2" id="logoPreviewContainer" style="display: none;">
-                            <p class="text-muted mb-2"><strong>预览：</strong></p>
-                            <img id="logoPreview" src="" alt="Logo Preview" style="max-width: 150px; max-height: 150px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
-                        </div>
-                        {% endif %}
-                    </div>
-                    
-                    <div class="visa-form-group">
-                        <label for="stamp" class="visa-form-label">
-                            <i class="fas fa-stamp"></i> 公司电子章
-                        </label>
-                        <input type="file" class="visa-form-control" id="stamp" name="stamp" accept="image/*" onchange="previewStamp(event)">
-                        <small class="form-text text-muted">
-                            <i class="fas fa-info-circle"></i> 支持 PNG 透明背景格式，建议尺寸 200x200 像素
-                        </small>
-                        {% if company and company.stamp_path %}
-                        <div class="visa-mt-2">
-                            <p class="text-muted mb-2"><strong>当前电子章：</strong></p>
-                            <img id="stampPreview" src="{{ url_for('static', filename=company.stamp_path) }}" 
-                                 alt="Company Stamp" style="max-width: 100px; max-height: 100px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
-                        </div>
-                        {% else %}
-                        <div class="visa-mt-2" id="stampPreviewContainer" style="display: none;">
-                            <p class="text-muted mb-2"><strong>预览：</strong></p>
-                            <img id="stampPreview" src="" alt="Stamp Preview" style="max-width: 100px; max-height: 100px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
-                        </div>
-                        {% endif %}
-                    </div>
-                </div>
-                
-                <!-- 收款信息 -->
-                <div style="margin-top:1.5rem; padding-top:1rem; border-top:2px solid #f0f0f0;">
-                    <h6 style="font-weight:600; color:#374151; margin-bottom:1rem;"><i class="fas fa-credit-card me-1"></i> 收款信息</h6>
-                </div>
-                <div class="visa-grid-2">
+            </div>
+        </div>
+    </div>
+
+    <div class="ci-card wide" id="payment">
+        <h2><i class="fas fa-money-check-alt"></i>收款信息 <small>客户订单付款时会看到</small></h2>
+        <div class="ci-body">
+            <div class="ci-pay">
+                <section>
+                    <h3><i class="fas fa-university"></i>银行转账</h3>
                     <div class="visa-form-group">
                         <label class="visa-form-label"><i class="fas fa-university"></i> 银行名称</label>
                         <input type="text" class="visa-form-control" name="payment_bank_name"
@@ -171,42 +127,120 @@
                         <input type="text" class="visa-form-control" name="payment_account_name"
                                value="{{ payment_config.payment_account_name }}" placeholder="收款人姓名">
                     </div>
-                </div>
-                <div class="visa-form-group">
-                    <label class="visa-form-label"><i class="fas fa-credit-card"></i> 账号</label>
-                    <input type="text" class="visa-form-control" name="payment_account_number"
-                           value="{{ payment_config.payment_account_number }}" placeholder="银行账号">
-                </div>
-                <div class="visa-form-group">
-                    <label class="visa-form-label"><i class="fas fa-qrcode"></i> 付款二维码</label>
-                    <input type="file" class="visa-form-control" name="payment_qr_image" accept="image/*">
-                    <small class="form-text text-muted"><i class="fas fa-info-circle"></i> 上传新图片将替换当前二维码</small>
-                    {% if payment_config.payment_qr_image %}
-                    <div class="visa-mt-2">
-                        <p class="text-muted mb-2"><strong>当前二维码：</strong></p>
-                        <img src="{{ url_for('static', filename=payment_config.payment_qr_image) }}" alt="付款二维码"
-                             style="max-width:120px; border-radius:8px; border:1px solid #eee; padding:4px;">
+                    <div class="visa-form-group">
+                        <label class="visa-form-label"><i class="fas fa-credit-card"></i> 账号</label>
+                        <input type="text" class="visa-form-control" name="payment_account_number"
+                               value="{{ payment_config.payment_account_number }}" placeholder="银行账号">
                     </div>
-                    {% endif %}
-                </div>
+                </section>
+                <section>
+                    <h3><i class="fas fa-qrcode"></i>PayNow</h3>
+                    <div class="visa-form-group">
+                        <label class="visa-form-label" for="payment_paynow_id"><i class="fas fa-mobile-alt"></i> PayNow UEN / 手机号</label>
+                        <input type="text" class="visa-form-control" id="payment_paynow_id" name="payment_paynow_id"
+                               value="{{ payment_config.payment_paynow_id }}" placeholder="如：202337627W">
+                        <small class="form-text text-muted">不收 PayNow 就留空。发票上的 PayNow 用的是「证照信息」里的 UEN</small>
+                    </div>
+                    <div class="visa-form-group">
+                        <label class="visa-form-label" for="payment_paynow_name"><i class="fas fa-user"></i> 收款名称</label>
+                        <input type="text" class="visa-form-control" id="payment_paynow_name" name="payment_paynow_name"
+                               value="{{ payment_config.payment_paynow_name }}" placeholder="客户转账时看到的名称">
+                    </div>
+                    <div class="visa-form-group">
+                        <label class="visa-form-label"><i class="fas fa-qrcode"></i> 付款二维码</label>
+                        <input type="file" class="visa-form-control" name="payment_qr_image" accept="image/*">
+                        <small class="form-text text-muted"><i class="fas fa-info-circle"></i> 上传新图片将替换当前二维码</small>
+                        {% if payment_config.payment_qr_image %}
+                        <div class="visa-mt-2">
+                            <p class="text-muted mb-2"><strong>当前二维码：</strong></p>
+                            <img src="{{ url_for('static', filename=payment_config.payment_qr_image) }}" alt="付款二维码"
+                                 style="max-width:120px; border-radius:8px; border:1px solid #eee; padding:4px;">
+                        </div>
+                        {% endif %}
+                    </div>
+                </section>
+            </div>
+            <div style="margin-top: 1rem;">
                 <div class="visa-form-group">
                     <label class="visa-form-label"><i class="fas fa-sticky-note"></i> 付款备注</label>
                     <textarea class="visa-form-control" name="payment_note" rows="2"
                               placeholder="如：请在转账备注中填写订单号">{{ payment_config.payment_note }}</textarea>
                 </div>
-
-                <div class="visa-flex-center visa-gap-2 visa-mt-4">
-                    <button type="submit" class="visa-btn visa-btn-primary">
-                        <i class="fas fa-save"></i> 保存更改
-                    </button>
-                    <a href="{{ url_for('own_company.company_info') }}" class="visa-btn visa-btn-secondary">
-                        <i class="fas fa-arrow-left"></i> 返回
-                    </a>
-                </div>
-            </form>
+            </div>
         </div>
     </div>
-</div>
+
+    <div class="ci-card wide" id="about">
+        <h2><i class="fas fa-align-left"></i>公司简介</h2>
+        <div class="ci-body">
+            <div class="visa-form-group">
+                <label for="company_description" class="visa-form-label">
+                    <i class="fas fa-align-left"></i> 公司简介
+                </label>
+                <textarea class="visa-form-control" id="company_description" name="company_description"
+                          rows="3" required>{{ company.company_description if company and company.company_description is not none else '' }}</textarea>
+            </div>
+        </div>
+    </div>
+
+    <div class="ci-card wide" id="images">
+        <h2><i class="fas fa-image"></i>Logo 和电子章</h2>
+        <div class="ci-body">
+            <div class="visa-grid-2">
+                <div class="visa-form-group">
+                    <label for="logo" class="visa-form-label">
+                        <i class="fas fa-image"></i> 公司Logo
+                    </label>
+                    <input type="file" class="visa-form-control" id="logo" name="logo" accept="image/*" onchange="previewLogo(event)">
+                    <small class="form-text text-muted">
+                        <i class="fas fa-info-circle"></i> 支持 JPG、PNG、GIF 格式，建议尺寸 200x200 像素
+                    </small>
+                    {% if company and company.logo_path %}
+                    <div class="visa-mt-2">
+                        <p class="text-muted mb-2"><strong>当前Logo：</strong></p>
+                        <img id="logoPreview" src="{{ url_for('static', filename=company.logo_path) }}"
+                             alt="Company Logo" style="max-width: 150px; max-height: 150px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
+                    </div>
+                    {% else %}
+                    <div class="visa-mt-2" id="logoPreviewContainer" style="display: none;">
+                        <p class="text-muted mb-2"><strong>预览：</strong></p>
+                        <img id="logoPreview" src="" alt="Logo Preview" style="max-width: 150px; max-height: 150px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
+                    </div>
+                    {% endif %}
+                </div>
+                <div class="visa-form-group">
+                    <label for="stamp" class="visa-form-label">
+                        <i class="fas fa-stamp"></i> 公司电子章
+                    </label>
+                    <input type="file" class="visa-form-control" id="stamp" name="stamp" accept="image/*" onchange="previewStamp(event)">
+                    <small class="form-text text-muted">
+                        <i class="fas fa-info-circle"></i> 支持 PNG 透明背景格式，建议尺寸 200x200 像素
+                    </small>
+                    {% if company and company.stamp_path %}
+                    <div class="visa-mt-2">
+                        <p class="text-muted mb-2"><strong>当前电子章：</strong></p>
+                        <img id="stampPreview" src="{{ url_for('static', filename=company.stamp_path) }}"
+                             alt="Company Stamp" style="max-width: 100px; max-height: 100px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
+                    </div>
+                    {% else %}
+                    <div class="visa-mt-2" id="stampPreviewContainer" style="display: none;">
+                        <p class="text-muted mb-2"><strong>预览：</strong></p>
+                        <img id="stampPreview" src="" alt="Stamp Preview" style="max-width: 100px; max-height: 100px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="ci-card wide ci-save">
+        <button type="submit" class="visa-btn visa-btn-primary">
+            <i class="fas fa-save"></i> 保存更改
+        </button>
+        <a href="{{ url_for('own_company.company_info') }}" class="visa-btn visa-btn-secondary">
+            <i class="fas fa-arrow-left"></i> 返回
+        </a>
+    </div>
+</form>
 {% endblock %}
 
 {% block extra_js %}

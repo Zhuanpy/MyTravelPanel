@@ -16,203 +16,115 @@
 
 {% block extra_css %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/staff_common.css') }}">
+{% include 'shared/own_company/_company_css.html' %}
 <style>
-.info-card {
-    max-width: 800px;
-    margin: 0 auto;
-    background: #fff;
-    border-radius: 10px;
-    box-shadow: 0 2px 12px rgba(0,0,0,.06);
-    overflow: hidden;
-}
-.info-header {
-    display: flex;
-    align-items: center;
-    gap: 1.5rem;
-    padding: 1.5rem;
-    border-bottom: 1px solid #f0f0f0;
-    background: #fafbfc;
-}
-.info-logo {
-    width: 80px; height: 80px;
-    border-radius: 10px;
-    object-fit: contain;
-    background: #fff;
-    border: 1px solid #eee;
-    padding: 4px;
-}
-.info-logo-placeholder {
-    width: 80px; height: 80px;
-    border-radius: 10px;
-    background: #f0f0f0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: #bbb;
-    font-size: 2rem;
-}
-.info-title h4 { margin: 0 0 2px; font-size: 1.1rem; font-weight: 600; }
-.info-title .sub { color: #888; font-size: 0.85rem; }
-.info-body { padding: 1.2rem 1.5rem; }
-.info-row {
-    display: flex;
-    padding: 0.6rem 0;
-    border-bottom: 1px solid #f5f5f5;
-    font-size: 0.9rem;
-}
-.info-row:last-child { border-bottom: none; }
-.info-label {
-    width: 120px;
-    flex-shrink: 0;
-    color: #888;
-    font-weight: 500;
-}
-.info-value {
-    flex: 1;
-    color: #333;
-    word-break: break-all;
-}
-.info-value a { color: #3b82f6; text-decoration: none; }
-.info-value a:hover { text-decoration: underline; }
-.info-section-title {
-    font-size: 0.82rem;
-    font-weight: 600;
-    color: #999;
-    text-transform: uppercase;
-    letter-spacing: 1px;
-    margin: 1rem 0 0.3rem;
-    padding-top: 0.5rem;
-}
-.info-images {
-    display: flex;
-    gap: 2rem;
-    padding: 1rem 0 0.5rem;
-}
-.info-img-group { text-align: center; }
-.info-img-group .label { font-size: 0.78rem; color: #999; margin-bottom: 0.4rem; }
-.info-img-group img {
-    max-width: 120px;
-    max-height: 120px;
-    border-radius: 8px;
-    border: 1px solid #eee;
-    padding: 4px;
-    background: #fff;
-}
-.info-desc {
-    color: #555;
-    line-height: 1.6;
-    white-space: pre-line;
-}
+.ci-head { display: flex; align-items: center; gap: 1.2rem; padding: 1.1rem; }
+.ci-head img, .ci-head .ph { width: 76px; height: 76px; border: 1px solid #e2e8f0; border-radius: 10px; object-fit: contain; padding: 4px; }
+.ci-head .ph { display: flex; align-items: center; justify-content: center; color: #cbd5e1; font-size: 2rem; }
+.ci-head h1 { margin: 0 0 .2rem; font-size: 1.2rem; font-weight: 700; color: #0f172a; }
+.ci-head p { margin: 0; color: #64748b; font-size: .88rem; }
+.ci-dl { margin: 0; }
+.ci-dl > div { display: flex; gap: .8rem; padding: .5rem 0; border-bottom: 1px solid #f1f5f9; font-size: .9rem; }
+.ci-dl > div:last-child { border-bottom: 0; }
+.ci-dl dt { width: 92px; flex-shrink: 0; font-weight: 400; color: #64748b; }
+.ci-dl dd { margin: 0; flex: 1; min-width: 0; font-weight: 500; color: #0f172a; overflow-wrap: anywhere; }
+.ci-none { color: #94a3b8; font-weight: 400; }
+.ci-note { margin: .8rem 0 0; padding: .55rem .8rem; background: #f8fafc; border-radius: 6px; font-size: .86rem; color: #475569; white-space: pre-line; }
+.ci-images { display: flex; gap: 2rem; flex-wrap: wrap; text-align: center; font-size: .8rem; color: #64748b; }
+.ci-images figure { margin: 0; }
+.ci-images figcaption { margin-top: .35rem; }
 </style>
 {% endblock %}
 
+{% macro row(label, value) %}
+<div><dt>{{ label }}</dt><dd>{% if value %}{{ value }}{% else %}<span class="ci-none">未填写</span>{% endif %}</dd></div>
+{% endmacro %}
+
+{% macro heading(icon, title, anchor, note='') %}
+<h2><i class="fas {{ icon }}"></i>{{ title }}{% if note %} <small>{{ note }}</small>{% endif %}
+    <a href="{{ url_for('own_company.edit_company_info') }}#{{ anchor }}">编辑</a></h2>
+{% endmacro %}
+
 {% block content %}
-<div class="info-card">
-    <!-- 头部：Logo + 公司名 -->
-    <div class="info-header">
-        {% if company and company.logo_path %}
-        <img src="{{ url_for('static', filename=company.logo_path) }}" alt="Logo" class="info-logo">
+{% set c = company or {} %}
+{% set pay = payment_config %}
+<div class="ci-wrap">
+    <div class="ci-card wide ci-head">
+        {% if c.logo_path %}
+        <img src="{{ url_for('static', filename=c.logo_path) }}" alt="Logo">
         {% else %}
-        <div class="info-logo-placeholder"><i class="fas fa-building"></i></div>
+        <div class="ph"><i class="fas fa-building"></i></div>
         {% endif %}
-        <div class="info-title">
-            <h4>{{ company.company_name if company else '-' }}</h4>
-            {% if company and company.company_name_cn %}
-            <div class="sub">{{ company.company_name_cn }}{% if company.company_short_name %} ({{ company.company_short_name }}){% endif %}</div>
-            {% endif %}
+        <div>
+            <h1>{{ c.company_name or '-' }}</h1>
+            <p>{{ [c.company_name_cn, c.company_short_name]|select|join(' · ') }}</p>
         </div>
     </div>
 
-    <div class="info-body">
-        <!-- 基本信息 -->
-        <div class="info-row">
-            <div class="info-label"><i class="fas fa-phone me-1"></i>电话</div>
-            <div class="info-value">{{ company.phone if company and company.phone else '-' }}</div>
-        </div>
-        <div class="info-row">
-            <div class="info-label"><i class="fas fa-envelope me-1"></i>邮箱</div>
-            <div class="info-value">{{ company.email if company and company.email else '-' }}</div>
-        </div>
-        <div class="info-row">
-            <div class="info-label"><i class="fas fa-globe me-1"></i>网址</div>
-            <div class="info-value">
-                {% if company and company.website %}
-                <a href="{{ company.website }}" target="_blank">{{ company.website }}</a>
-                {% else %}-{% endif %}
-            </div>
-        </div>
-        <div class="info-row">
-            <div class="info-label"><i class="fas fa-map-marker-alt me-1"></i>地址</div>
-            <div class="info-value">{{ company.address if company and company.address else '-' }}</div>
-        </div>
+    <div class="ci-card">
+        {{ heading('fa-address-book', '联系方式', 'contact') }}
+        <dl class="ci-body ci-dl">
+            {{ row('电话', c.phone) }}
+            {{ row('邮箱', c.email) }}
+            {% set site = (c.website or '')|trim %}
+            <div><dt>网址</dt><dd>{% if site %}<a href="{{ site }}" target="_blank" rel="noopener">{{ site }}</a>{% else %}<span class="ci-none">未填写</span>{% endif %}</dd></div>
+            {{ row('地址', c.address) }}
+        </dl>
+    </div>
 
-        <!-- 证照信息 -->
-        <div class="info-section-title">证照信息</div>
-        <div class="info-row">
-            <div class="info-label"><i class="fas fa-id-card me-1"></i>TA License</div>
-            <div class="info-value">{{ company.ta_license if company and company.ta_license else '-' }}</div>
-        </div>
-        <div class="info-row">
-            <div class="info-label"><i class="fas fa-fingerprint me-1"></i>UEN</div>
-            <div class="info-value">{{ company.uen if company and company.uen else '-' }}</div>
-        </div>
+    <div class="ci-card">
+        {{ heading('fa-id-card', '证照信息', 'license') }}
+        <dl class="ci-body ci-dl">
+            {{ row('UEN', c.uen) }}
+            {{ row('TA License', c.ta_license) }}
+        </dl>
+    </div>
 
-        <!-- 公司简介 -->
-        {% if company and company.company_description %}
-        <div class="info-section-title">公司简介</div>
-        <div class="info-row">
-            <div class="info-desc">{{ company.company_description }}</div>
+    <div class="ci-card wide">
+        {{ heading('fa-money-check-alt', '收款信息', 'payment', '客户订单付款时会看到') }}
+        <div class="ci-body">
+            <div class="ci-pay">
+                <section>
+                    <h3><i class="fas fa-university"></i>银行转账</h3>
+                    <dl class="ci-dl">
+                        {{ row('银行', pay.payment_bank_name) }}
+                        {{ row('户名', pay.payment_account_name) }}
+                        {{ row('账号', pay.payment_account_number) }}
+                    </dl>
+                </section>
+                <section>
+                    <h3><i class="fas fa-qrcode"></i>PayNow</h3>
+                    <dl class="ci-dl">
+                        {{ row('UEN / 手机号', pay.payment_paynow_id) }}
+                        {{ row('收款名称', pay.payment_paynow_name) }}
+                        <div><dt>二维码</dt><dd>
+                            {% if pay.payment_qr_image %}
+                            <img src="{{ url_for('static', filename=pay.payment_qr_image) }}" alt="付款二维码" class="ci-img">
+                            {% else %}<span class="ci-none">未上传</span>{% endif %}
+                        </dd></div>
+                    </dl>
+                </section>
+            </div>
+            {% if pay.payment_note %}<p class="ci-note">{{ pay.payment_note }}</p>{% endif %}
         </div>
-        {% endif %}
+    </div>
 
-        <!-- 收款信息 -->
-        <div class="info-section-title">收款信息</div>
-        <div class="info-row">
-            <div class="info-label"><i class="fas fa-university me-1"></i>银行</div>
-            <div class="info-value">{{ payment_config.payment_bank_name or '-' }}</div>
-        </div>
-        <div class="info-row">
-            <div class="info-label"><i class="fas fa-user me-1"></i>户名</div>
-            <div class="info-value">{{ payment_config.payment_account_name or '-' }}</div>
-        </div>
-        <div class="info-row">
-            <div class="info-label"><i class="fas fa-credit-card me-1"></i>账号</div>
-            <div class="info-value">{{ payment_config.payment_account_number or '-' }}</div>
-        </div>
-        {% if payment_config.payment_qr_image %}
-        <div class="info-row">
-            <div class="info-label"><i class="fas fa-qrcode me-1"></i>二维码</div>
-            <div class="info-value">
-                <img src="{{ url_for('static', filename=payment_config.payment_qr_image) }}" alt="付款二维码"
-                     style="max-width:120px; border-radius:8px; border:1px solid #eee; padding:4px;">
-            </div>
-        </div>
-        {% endif %}
-        {% if payment_config.payment_note %}
-        <div class="info-row">
-            <div class="info-label"><i class="fas fa-sticky-note me-1"></i>备注</div>
-            <div class="info-value">{{ payment_config.payment_note }}</div>
-        </div>
-        {% endif %}
+    <div class="ci-card">
+        {{ heading('fa-align-left', '公司简介', 'about') }}
+        <div class="ci-body" style="white-space: pre-line; line-height: 1.6; font-size: .9rem;">{{ c.company_description or '未填写' }}</div>
+    </div>
 
-        <!-- Logo 和电子章 -->
-        {% if (company and company.logo_path) or (company and company.stamp_path) %}
-        <div class="info-section-title">图片资料</div>
-        <div class="info-images">
-            {% if company and company.logo_path %}
-            <div class="info-img-group">
-                <div class="label">公司Logo</div>
-                <img src="{{ url_for('static', filename=company.logo_path) }}" alt="Logo">
-            </div>
-            {% endif %}
-            {% if company and company.stamp_path %}
-            <div class="info-img-group">
-                <div class="label">电子章</div>
-                <img src="{{ url_for('static', filename=company.stamp_path) }}" alt="Stamp">
-            </div>
-            {% endif %}
+    <div class="ci-card">
+        {{ heading('fa-image', 'Logo 和电子章', 'images') }}
+        <div class="ci-body ci-images">
+            {% for label, path in [('公司 Logo', c.logo_path), ('电子章', c.stamp_path)] %}
+            <figure>
+                {% if path %}<img src="{{ url_for('static', filename=path) }}" alt="{{ label }}" class="ci-img">
+                {% else %}<span class="ci-none">未上传</span>{% endif %}
+                <figcaption>{{ label }}</figcaption>
+            </figure>
+            {% endfor %}
         </div>
-        {% endif %}
     </div>
 </div>
 {% endblock %}

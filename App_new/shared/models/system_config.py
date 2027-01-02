@@ -44,5 +44,6 @@ class SystemConfig(db.Model):
     def get_payment_config(cls):
         """获取付款配置"""
         keys = ['payment_bank_name', 'payment_account_name',
-                'payment_account_number', 'payment_qr_image', 'payment_note']
+                'payment_account_number', 'payment_paynow_id', 'payment_paynow_name',
+                'payment_qr_image', 'payment_note']
         return {k: cls.get(k, '') for k in keys}

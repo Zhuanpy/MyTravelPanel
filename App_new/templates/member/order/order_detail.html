@@ -217,6 +217,20 @@
             {% endif %}
         </div>
         {% endif %}
+        {% if payment_config.payment_paynow_id %}
+        <div class="od-payment-bank mt-2">
+            <div class="od-info-row">
+                <span class="od-info-label">PayNow</span>
+                <span class="od-info-value fw-semibold" style="letter-spacing:1px;">{{ payment_config.payment_paynow_id }}</span>
+            </div>
+            {% if payment_config.payment_paynow_name %}
+            <div class="od-info-row">
+                <span class="od-info-label">收款名称</span>
+                <span class="od-info-value fw-semibold">{{ payment_config.payment_paynow_name }}</span>
+            </div>
+            {% endif %}
+        </div>
+        {% endif %}
         {% if payment_config.payment_qr_image %}
         <div class="text-center mt-3">
             <img src="{{ url_for('static', filename=payment_config.payment_qr_image) }}" alt="付款二维码"

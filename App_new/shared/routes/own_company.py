@@ -127,7 +127,10 @@ def update_company_info_api(company_id):
         'website': company.website
     })
 
+# 页面有银行账号和电子章图片，只给登录的员工看
 @own_company.route('/company/info')
+@login_required
+@staff_only
 def company_info():
     """公司信息展示页面"""
     company = CompanyInfo.query.first()
@@ -161,6 +164,8 @@ def edit_company_info():
             SystemConfig.set('payment_bank_name', request.form.get('payment_bank_name', ''), '收款银行名称')
             SystemConfig.set('payment_account_name', request.form.get('payment_account_name', ''), '收款账户名')
             SystemConfig.set('payment_account_number', request.form.get('payment_account_number', ''), '收款账号')
+            SystemConfig.set('payment_paynow_id', request.form.get('payment_paynow_id', '').strip(), 'PayNow UEN 或手机号')
+            SystemConfig.set('payment_paynow_name', request.form.get('payment_paynow_name', '').strip(), 'PayNow 收款名称')
             SystemConfig.set('payment_note', request.form.get('payment_note', ''), '付款备注说明')
 
             # 处理付款二维码上传
@@ -248,6 +253,10 @@ def edit_company_info():
         company.logo_path = path
     
     payment_config = SystemConfig.get_payment_config()
+    # PayNow 从没保存过时，先带出公司 UEN 和户名，核对后保存即可
+    if company and not SystemConfig.query.filter_by(config_key='payment_paynow_id').first():
+        payment_config['payment_paynow_id'] = company.uen or ''
+        payment_config['payment_paynow_name'] = payment_config['payment_account_name'] or company.company_name or ''
     return render_template('shared/own_company/own_company_form.html', company=company, payment_config=payment_config)
 
 @own_company.route('/company_header')
