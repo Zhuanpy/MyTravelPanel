@@ -1,7 +1,7 @@
 from flask import Blueprint, render_template, request, flash, redirect, url_for, jsonify, current_app
-from flask_login import login_required
+from flask_login import current_user, login_required
 from App_new.exts import db, csrf
-from App_new.utils.decorators import staff_only
+from App_new.utils.decorators import staff_only, staff_level_2_only
 from App_new.business.tour.models.Packagemodels import CompanyInfo
 import os
 
@@ -66,6 +66,7 @@ def get_company_info_api():
 @own_company.route('/api/company_info', methods=['POST'])
 @login_required
 @staff_only
+@staff_level_2_only
 def create_company_info():
     """创建公司信息API"""
     data = request.get_json()
@@ -98,6 +99,7 @@ def create_company_info():
 @own_company.route('/api/company_info/<int:company_id>', methods=['PUT'])
 @login_required
 @staff_only
+@staff_level_2_only
 def update_company_info_api(company_id):
     """更新公司信息API"""
     company = CompanyInfo.query.get_or_404(company_id)
@@ -147,12 +149,15 @@ def company_info():
     from App_new.shared.models.system_config import SystemConfig
     payment_config = SystemConfig.get_payment_config()
 
-    return render_template('shared/own_company/own_company_info.html', company=company, payment_config=payment_config)
+    can_edit = bool(current_user.profile and (current_user.profile.staff_level or 1) >= 2)
+    return render_template('shared/own_company/own_company_info.html', company=company,
+                           payment_config=payment_config, can_edit=can_edit)
 
-# 公司名称、银行收款信息、logo 都会印到发票上：必须登录的员工才能改，且不再豁免 CSRF
+# 公司名称、银行收款信息、logo 都会印到发票上：只有最高等级（2 级）的员工才能改，且不再豁免 CSRF
 @own_company.route('/company/edit', methods=['GET', 'POST'])
 @login_required
 @staff_only
+@staff_level_2_only
 def edit_company_info():
     """编辑公司信息"""
     from App_new.shared.models.system_config import SystemConfig

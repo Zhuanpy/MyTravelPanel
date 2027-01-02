@@ -128,6 +128,9 @@ def staff_level_required(min_level=1):
                 staff_level = current_user.profile.staff_level or 1
 
             if staff_level < min_level:
+                resp = _json_error(f'需要员工等级 {min_level} 或以上，当前为 {staff_level}。', 403, 'forbidden_level')
+                if resp:
+                    return resp
                 flash(f'此功能需要员工等级{min_level}或以上，您当前的等级为{staff_level}', 'error')
                 return redirect(url_for('public.index'))
 

@@ -7,7 +7,7 @@
 from flask import Blueprint, render_template, request, flash, redirect, url_for, jsonify, current_app, send_from_directory, session
 from flask_login import login_required, current_user
 from datetime import datetime, timedelta
-from ...utils.decorators import staff_only
+from ...utils.decorators import staff_only, staff_level_2_only
 from ...utils.device_detector import mobile_redirect
 from werkzeug.utils import secure_filename
 import json
@@ -2927,6 +2927,7 @@ def member_order_update_notes(order_id):
 @staff.route('/payment-config', methods=['GET', 'POST'])
 @login_required
 @staff_only
+@staff_level_2_only
 def payment_config():
     """付款配置管理"""
     from ...shared.models.system_config import SystemConfig
